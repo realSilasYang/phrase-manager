@@ -42,6 +42,11 @@ let activeLocaleCode = 'zh-CN'
 const fallbackLocale = locales['zh-CN']
 let locale = fallbackLocale
 let pluralRules = null
+const keyPathCache = new Map()
+
+export function getLocale() {
+  return activeLocaleCode
+}
 
 export function resolveLocale(preference = 'auto', systemLanguage) {
   if (preference !== 'auto' && localeCodes.has(preference)) return preference
@@ -70,9 +75,17 @@ export function setLocale(localeCode) {
 }
 
 function readValue(source, key) {
-  return key.split('.').reduce((value, part) => (
-    value && typeof value === 'object' && part in value ? value[part] : undefined
-  ), source)
+  let parts = keyPathCache.get(key)
+  if (!parts) {
+    parts = String(key).split('.')
+    if (keyPathCache.size < 2000) keyPathCache.set(key, parts)
+  }
+  let value = source
+  for (let i = 0; i < parts.length; i++) {
+    if (!value || typeof value !== 'object' || !(parts[i] in value)) return undefined
+    value = value[parts[i]]
+  }
+  return value
 }
 
 function resolvePlural(value, params) {

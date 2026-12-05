@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { memo, useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { ThemeProvider } from '@mui/material/styles'
 import CssBaseline from '@mui/material/CssBaseline'
 import Box from '@mui/material/Box'
@@ -139,11 +139,13 @@ const FEATURE_CODES = {
 function getUniqueCollectionName(items, baseName) {
   const normalizedBaseName = String(baseName || '').trim()
   if (!normalizedBaseName) return ''
-  let candidate = normalizedBaseName
+  const usedNames = new Set((items || []).map(item => item?.名称))
+  if (!usedNames.has(normalizedBaseName)) return normalizedBaseName
   let suffix = 1
-  while (items.some(item => item.名称 === candidate)) {
-    candidate = `${normalizedBaseName}(${suffix})`
+  let candidate = `${normalizedBaseName}(${suffix})`
+  while (usedNames.has(candidate)) {
     suffix++
+    candidate = `${normalizedBaseName}(${suffix})`
   }
   return candidate
 }
@@ -523,7 +525,7 @@ function getCardLifecycleStyles({ animationName, isEntering, isExiting, maxHeigh
   const isAnimating = isEntering || isExiting
   const enterAnimationName = `${animationName}Enter`
   const exitAnimationName = `${animationName}Exit`
-  return {
+  const styles = {
     overflow: isAnimating ? 'hidden' : idleOverflow,
     pointerEvents: isExiting ? 'none' : 'auto',
     willChange: isAnimating ? 'transform, opacity, max-height' : 'auto',
@@ -531,18 +533,25 @@ function getCardLifecycleStyles({ animationName, isEntering, isExiting, maxHeigh
       ? `${exitAnimationName} ${CARD_EXIT_DURATION}ms cubic-bezier(0.4, 0, 1, 1) forwards`
       : isEntering
         ? `${enterAnimationName} ${CARD_ENTER_DURATION}ms cubic-bezier(0.2, 0, 0, 1) both`
-        : idleAnimation,
-    [`@keyframes ${enterAnimationName}`]: {
+        : idleAnimation
+  }
+  if (isEntering) {
+    styles[`@keyframes ${enterAnimationName}`] = {
       from: { opacity: 0, transform: 'translateY(-8px) scale(0.98)', maxHeight: 0, marginBottom: 0 },
       to: { opacity: 1, transform: 'translateY(0) scale(1)', maxHeight, marginBottom }
-    },
-    [`@keyframes ${exitAnimationName}`]: {
+    }
+  }
+  if (isExiting) {
+    styles[`@keyframes ${exitAnimationName}`] = {
       '0%': { opacity: 1, transform: 'translateX(0)', maxHeight, marginBottom },
       '60%': { opacity: 0, transform: 'translateX(16px)', maxHeight, marginBottom },
       '100%': { opacity: 0, transform: 'translateX(24px)', maxHeight: 0, marginBottom: 0 }
-    },
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none' }
+    }
   }
+  if (isAnimating || idleAnimation !== 'none') {
+    styles['@media (prefers-reduced-motion: reduce)'] = { animation: 'none' }
+  }
+  return styles
 }
 
 function getDbStorage() {
@@ -571,6 +580,683 @@ function explainAiError(error) {
 function settingsEqual(left, right) {
   return SETTING_FIELDS.every(key => left?.[key] === right?.[key])
 }
+
+function getAiModelDisplayName(model) {
+  if (!model) return ''
+  if (typeof model === 'string') return model.trim()
+  return String(model.label || model.name || model.id || model.model || '').trim()
+}
+
+const GroupListItem = memo(function GroupListItem({
+  group,
+  locale,
+  isEditing,
+  inlineEditGroupName,
+  isEntering,
+  isExiting,
+  isDragging,
+  isMovedFromInitial,
+  isSelected,
+  isDragOver,
+  isFocused,
+  batchMode,
+  isBatchSelected,
+  isDragSessionActive,
+  isDark,
+  contentFontStack,
+  inlineEditInputRef,
+  actionsRef
+}) {
+  void locale
+  return (
+    <ListItem
+      disablePadding
+      data-drag-type="group"
+      data-drag-id={group.编号}
+      draggable={false}
+      onPointerDown={e => !isEditing && !isExiting && actionsRef.current.handlePointerDragStart(e, 'group', group.编号)}
+      onDragStart={e => !isEditing && actionsRef.current.handleDragStart(e, 'group', group.编号)}
+      onDragEnter={e => !isEditing && actionsRef.current.handleDragEnter(e)}
+      onDragEnd={e => actionsRef.current.handleDragEnd(e)}
+      onDragOver={e => actionsRef.current.handleDragOver(e)}
+      onDrop={e => !isEditing && actionsRef.current.handleDrop(e, 'group', group.编号)}
+      onContextMenu={e => !isEditing && actionsRef.current.handleGroupContextMenu(e, group)}
+      onMouseEnter={() => actionsRef.current.setHoverGroupIdRef(group.编号)}
+      onMouseLeave={() => actionsRef.current.clearHoverGroupIdRef(group.编号)}
+      onFocusCapture={() => actionsRef.current.setFocusGroupId(group.编号)}
+      onBlurCapture={e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) actionsRef.current.setFocusGroupId(null)
+      }}
+      sx={{
+        mb: 0.5,
+        borderRadius: '8px',
+        contentVisibility: isDragSessionActive || isEntering || isExiting ? 'visible' : 'auto',
+        containIntrinsicSize: 'auto 36px',
+        border: isDragging
+          ? (isMovedFromInitial
+            ? (isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66')
+            : (isDark ? '2px dashed rgba(255,255,255,0.2)' : '2px dashed rgba(0,0,0,0.2)'))
+          : '2px solid transparent',
+        opacity: isDragging ? 0.8 : 1,
+        ...getCardLifecycleStyles({
+          animationName: 'phraseManagerGroupCard',
+          isEntering,
+          isExiting,
+          maxHeight: 64,
+          marginBottom: '4px'
+        })
+      }}
+    >
+      <ListItemButton
+        selected={batchMode ? isBatchSelected : isSelected}
+        disableRipple={isDragging}
+        onKeyDown={(e) => {
+          if (e.key === 'F2') {
+            e.preventDefault()
+            actionsRef.current.onGroupF2(group)
+          }
+        }}
+        onClick={(e) => actionsRef.current.onGroupClick(e, group)}
+        onMouseMove={(e) => {
+          if (isDragging) return
+          actionsRef.current.schedulePointerVisual(e, 'highlight')
+        }}
+        onMouseLeave={(e) => {
+          actionsRef.current.resetPointerVisual(e, 'highlight')
+        }}
+        sx={{
+          py: 0.25,
+          px: 1,
+          pr: 3.5,
+          borderRadius: '8px',
+          position: 'relative',
+          overflow: 'hidden',
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: `radial-gradient(circle at var(--x, 50%) var(--y, 50%), ${isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(67, 52, 27, 0.05)'}, transparent 60%)`,
+            opacity: 0,
+            transition: 'opacity 0.2s',
+            pointerEvents: 'none',
+          },
+          '&:hover::before': {
+            opacity: isDragging ? 0 : 1,
+          },
+          transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+          '&:hover:not(.Mui-disabled)': {
+            bgcolor: isDragging ? 'transparent' : 'rgba(143, 181, 149, 0.15)'
+          },
+          '&.Mui-selected': {
+            bgcolor: 'rgba(93, 124, 102, 0.15)',
+            color: 'primary.main',
+            fontWeight: 'bold',
+            border: isDragging ? 'none' : '1px solid #8FB595',
+            boxShadow: '0 0 8px rgba(143, 181, 149, 0.4)',
+            '&:hover': { bgcolor: isDragging ? 'rgba(93, 124, 102, 0.15)' : 'rgba(143, 181, 149, 0.25)' }
+          },
+          ...(isDragOver && {
+            bgcolor: 'rgba(93, 124, 102, 0.2)',
+            border: '2px dashed #5D7C66',
+            transform: 'scale(1.03)',
+            boxShadow: '0 0 12px rgba(93, 124, 102, 0.3)',
+            animation: 'pulse 0.8s ease-in-out infinite',
+            '@keyframes pulse': {
+              '0%, 100%': { boxShadow: '0 0 8px rgba(93, 124, 102, 0.2)' },
+              '50%': { boxShadow: '0 0 16px rgba(93, 124, 102, 0.5)' }
+            }
+          }),
+          '&:hover .item-menu-button, &:focus-within .item-menu-button': { opacity: 1, pointerEvents: 'auto' }
+        }}
+      >
+        {!batchMode && !isEditing && !isDragSessionActive && (
+          <IconButton
+            className="item-menu-button"
+            size="small"
+            aria-label={t('tooltip.more')}
+            tabIndex={isFocused ? 0 : -1}
+            onClick={(e) => { e.stopPropagation(); actionsRef.current.openGroupMenu(e.currentTarget, group.编号) }}
+            sx={{
+              position: 'absolute',
+              right: 4,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              zIndex: 10,
+              p: 0.5,
+              opacity: isFocused ? 1 : 0,
+              pointerEvents: isFocused ? 'auto' : 'none',
+              '&:focus-visible': { opacity: 1, pointerEvents: 'auto' },
+              transition: 'opacity 0.15s, translate 140ms cubic-bezier(0.2, 0, 0, 1)'
+            }}
+          >
+            <MoreHorizIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        )}
+        {batchMode && (
+          <Checkbox
+            size="small"
+            checked={isBatchSelected}
+            tabIndex={-1}
+            disableRipple
+            inputProps={{ 'aria-labelledby': `checkbox-list-label-${group.编号}` }}
+            onClick={(e) => { e.stopPropagation(); actionsRef.current.toggleGroupSelection(e, group.编号) }}
+            sx={{ p: 0.5, mr: 1, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.4)', '&.Mui-checked': { color: 'primary.main' } }}
+          />
+        )}
+
+        {isEditing ? (
+          <Box
+            component="input"
+            ref={inlineEditInputRef}
+            autoFocus
+            value={inlineEditGroupName}
+            onChange={e => actionsRef.current.onInlineGroupNameChange(group.编号, e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                actionsRef.current.handleSaveInlineGroup()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                actionsRef.current.handleCancelInlineGroup()
+              }
+            }}
+            onBlur={() => actionsRef.current.handleSaveInlineGroup()}
+            onClick={e => e.stopPropagation()}
+            sx={{
+              width: '100%',
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              color: 'inherit',
+              font: 'inherit',
+              fontFamily: contentFontStack,
+              p: '4px 0',
+              '&::selection': { bgcolor: 'rgba(143, 181, 149, 0.4)', color: 'inherit' }
+            }}
+          />
+        ) : (
+          <ListItemText
+            id={`checkbox-list-label-${group.编号}`}
+            primary={group.名称}
+            primaryTypographyProps={{ sx: { fontFamily: contentFontStack } }}
+          />
+        )}
+      </ListItemButton>
+    </ListItem>
+  )
+})
+
+const PhraseCardItem = memo(function PhraseCardItem({
+  phrase,
+  index,
+  previewLines,
+  sortByCustom,
+  isEntering,
+  isExiting,
+  isPreviewed,
+  isPreviewModeActive,
+  isHovered,
+  isSelected,
+  isBatchSelected,
+  batchMode,
+  isDragging,
+  isMovedFromInitial,
+  isDragSessionActive,
+  isFlipping,
+  isCopied,
+  isDark,
+  contentFontStack,
+  dateFormatter,
+  timeFormatter,
+  actionsRef
+}) {
+  const showFlipAnimation = isFlipping && !isPreviewed
+  const formattedCreatedAt = useMemo(() => {
+    if (!phrase.创建时间) return ''
+    const dateObj = new Date(phrase.创建时间)
+    if (Number.isNaN(dateObj.getTime())) return ''
+    return `${dateFormatter.format(dateObj)} ${timeFormatter.format(dateObj)}`
+  }, [dateFormatter, phrase.创建时间, timeFormatter])
+
+  return (
+    <Card
+      id={`phrase-${phrase.编号}`}
+      data-drag-type="phrase"
+      data-drag-id={phrase.编号}
+      role="button"
+      tabIndex={isExiting ? -1 : 0}
+      aria-disabled={isExiting || undefined}
+      aria-label={t('accessibility.copyPhrase', { title: String(phrase.标题 || '') })}
+      draggable={false}
+      onPointerDown={e => sortByCustom && !isExiting && actionsRef.current.handlePointerDragStart(e, 'phrase', phrase.编号)}
+      onDragStart={e => !isExiting && actionsRef.current.handleDragStart(e, 'phrase', phrase.编号)}
+      onDragEnter={e => !isExiting && actionsRef.current.handleDragEnter(e)}
+      onDragEnd={e => !isExiting && actionsRef.current.handleDragEnd(e)}
+      onDragOver={e => !isExiting && actionsRef.current.handleDragOver(e)}
+      onDrop={e => !isExiting && actionsRef.current.handleDrop(e)}
+      onContextMenu={e => {
+        if (isExiting) {
+          e.preventDefault()
+          return
+        }
+        actionsRef.current.handlePhraseContextMenu(e, phrase)
+      }}
+      onWheel={(e) => {
+        if (isPreviewModeActive) actionsRef.current.onCardPreviewWheel(e)
+      }}
+      onMouseEnter={() => {
+        if (isExiting) return
+        actionsRef.current.onPhraseMouseEnter(phrase.编号)
+      }}
+      onMouseMove={(e) => {
+        if (isExiting) return
+        if (isPreviewModeActive && actionsRef.current.onPhrasePreviewMouseMove(e, phrase.编号)) return
+        if (isFlipping || isDragging || isPreviewed) return
+        actionsRef.current.schedulePointerVisual(e, 'tilt')
+      }}
+      onMouseLeave={(e) => {
+        actionsRef.current.onPhraseMouseLeave(phrase.编号)
+        if (isFlipping) return
+        actionsRef.current.resetPointerVisual(e, 'tilt')
+      }}
+      onClick={(e) => {
+        if (isExiting) return
+        if (batchMode) {
+          actionsRef.current.togglePhraseSelection(e, phrase.编号)
+        } else {
+          e.currentTarget.style.transform = ''
+          actionsRef.current.triggerFlip(phrase.编号)
+          actionsRef.current.handleCopyPhrase(phrase)
+        }
+      }}
+      onKeyDown={e => {
+        if (isExiting || e.key !== 'Enter') return
+        e.preventDefault()
+        if (batchMode) {
+          actionsRef.current.togglePhraseSelection(e, phrase.编号)
+        } else {
+          actionsRef.current.triggerFlip(phrase.编号)
+          actionsRef.current.handleCopyPhrase(phrase)
+        }
+      }}
+      sx={{
+        mb: 1,
+        outline: 'none',
+        '&:focus, &:focus-visible': { outline: 'none' },
+        cursor: isExiting ? 'default' : 'pointer',
+        contentVisibility: isDragSessionActive || isEntering || isExiting || isPreviewed ? 'visible' : 'auto',
+        containIntrinsicSize: 'auto 132px',
+        bgcolor: isBatchSelected
+          ? (isDark ? 'rgba(143, 181, 149, 0.15)' : 'rgba(93, 124, 102, 0.15)')
+          : (isSelected
+            ? (isDark ? 'rgba(143, 181, 149, 0.1)' : 'rgba(93, 124, 102, 0.1)')
+            : (isDark ? '#2d2e32' : 'background.paper')),
+        border: isBatchSelected
+          ? (isDark ? '1px solid #8FB595' : '1px solid #5D7C66')
+          : (isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(67, 52, 27, 0.05)'),
+        borderRadius: '12px',
+        boxShadow: (isBatchSelected || isSelected)
+          ? (isDark ? '0 4px 12px rgba(0,0,0,0.2)' : '0 4px 12px rgba(67, 52, 27, 0.08)')
+          : 'none',
+        transition: isExiting ? 'none' : (isHovered ? 'box-shadow 0.1s, border 0.3s' : 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)'),
+        position: 'relative',
+        overflow: 'visible',
+        transformStyle: 'preserve-3d',
+        ...(showFlipAnimation && {
+          '@keyframes flip': {
+            '0%': { transform: 'perspective(1000px) rotateY(0)' },
+            '50%': { transform: 'perspective(1000px) rotateY(180deg)' },
+            '100%': { transform: 'perspective(1000px) rotateY(360deg)' }
+          }
+        }),
+        ...getCardLifecycleStyles({
+          animationName: 'phraseManagerPhraseCard',
+          isEntering,
+          isExiting,
+          maxHeight: 96 + previewLines * 24,
+          marginBottom: '8px',
+          idleAnimation: showFlipAnimation
+            ? 'flip 0.6s cubic-bezier(0.4, 0, 0.2, 1)'
+            : 'none'
+        }),
+        '&:hover': isPreviewed && !isExiting ? {
+          boxShadow: isDark ? '0 8px 24px rgba(0, 0, 0, 0.4)' : '0 8px 24px rgba(67, 52, 27, 0.2)',
+          borderColor: isDark ? '#8FB595' : '#5D7C66',
+          zIndex: 100
+        } : isExiting ? {
+          boxShadow: (isBatchSelected || isSelected)
+            ? (isDark ? '0 4px 12px rgba(0,0,0,0.2)' : '0 4px 12px rgba(67, 52, 27, 0.08)')
+            : 'none',
+          borderColor: isBatchSelected
+            ? (isDark ? '#8FB595' : '#5D7C66')
+            : (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(67, 52, 27, 0.05)'),
+          zIndex: 'auto'
+        } : {
+          boxShadow: isDark ? '0 6px 16px -4px rgba(0,0,0,0.3)' : '0 6px 16px -4px rgba(67, 52, 27, 0.08)',
+          borderColor: isDragging
+            ? (isMovedFromInitial
+              ? (isDark ? '#8FB595' : '#5D7C66')
+              : (isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)'))
+            : (isDark ? 'rgba(255,255,255,0.2)' : 'rgba(67, 52, 27, 0.15)'),
+          zIndex: 10,
+        },
+        ...(isDragging && {
+          opacity: 0.8,
+          transform: 'scale(0.95) rotate(-1deg)',
+          boxShadow: isDark ? '0 8px 24px rgba(0, 0, 0, 0.4)' : '0 8px 24px rgba(67, 52, 27, 0.2)',
+          zIndex: 100,
+          border: isMovedFromInitial
+            ? (isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66')
+            : (isDark ? '2px dashed rgba(255,255,255,0.2)' : '2px dashed rgba(0,0,0,0.2)')
+        }),
+        ...(isPreviewed && !isExiting && {
+          animation: 'none',
+          opacity: 0.8,
+          transform: 'scale(0.95) rotate(-1deg)',
+          boxShadow: isDark ? '0 8px 24px rgba(0, 0, 0, 0.4)' : '0 8px 24px rgba(67, 52, 27, 0.2)',
+          zIndex: 100,
+          border: isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66'
+        })
+      }}
+    >
+      {isCopied && (
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 12,
+            height: 12,
+            bgcolor: '#f0b429',
+            borderTopLeftRadius: theme => theme.shape.borderRadius,
+            borderBottomRightRadius: 8,
+            zIndex: 1
+          }}
+        />
+      )}
+      <Box sx={{ position: 'absolute', top: 6, right: 8, display: 'flex', alignItems: 'center', gap: 1 }}>
+        {isHovered && !isDragSessionActive && !isExiting && (
+          <>
+            <Tooltip title={t('tooltip.edit')}>
+              <IconButton
+                size="small"
+                aria-label={t('tooltip.edit')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  actionsRef.current.handleEditPhraseClick(phrase)
+                }}
+                sx={{ p: 0.25, color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
+              >
+                <EditIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title={t('tooltip.clone')}>
+              <IconButton
+                size="small"
+                aria-label={t('tooltip.clone')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  actionsRef.current.handleClonePhrase(phrase)
+                }}
+                sx={{ p: 0.25, color: 'text.secondary', '&:hover': { color: 'info.main' } }}
+              >
+                <PostAddIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title={t('tooltip.delete')}>
+              <IconButton
+                size="small"
+                aria-label={t('tooltip.delete')}
+                onClick={(e) => { e.stopPropagation(); actionsRef.current.handleDeletePhrase(phrase.编号) }}
+                sx={{ p: 0.25, color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+              >
+                <DeleteIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
+          </>
+        )}
+        <Box sx={{
+          bgcolor: 'rgba(230, 180, 80, 0.2)',
+          color: '#E6B450',
+          px: 0.5,
+          borderRadius: '50%',
+          fontSize: 10,
+          fontWeight: 500,
+          minWidth: 20,
+          height: 20,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center'
+        }}>
+          {index + 1}
+        </Box>
+      </Box>
+      <CardContent sx={{ pt: 1, pb: 1.5, '&:last-child': { pb: 1.5 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
+            {formattedCreatedAt}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
+            {t('count.characters', { count: String(phrase.内容 || '').length })}
+          </Typography>
+        </Box>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, lineHeight: 1.3, fontFamily: contentFontStack }} noWrap>{phrase.标题}</Typography>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{
+            display: '-webkit-box',
+            WebkitLineClamp: previewLines,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            fontSize: '1rem',
+            lineHeight: 1.5,
+            mt: 0.5,
+            fontFamily: contentFontStack
+          }}
+        >
+          {phrase.内容}
+        </Typography>
+      </CardContent>
+    </Card>
+  )
+})
+
+const CategoryListItem = memo(function CategoryListItem({
+  category,
+  locale,
+  groupCount,
+  isEditing,
+  inlineEditCategoryName,
+  isEntering,
+  isExiting,
+  isDragging,
+  isMovedFromInitial,
+  isSelected,
+  isFocused,
+  isDragSessionActive,
+  isDark,
+  contentFontStack,
+  inlineEditCategoryInputRef,
+  actionsRef
+}) {
+  void locale
+  return (
+    <ListItem
+      disablePadding
+      data-drag-type="category"
+      data-drag-id={category.编号}
+      onFocusCapture={() => actionsRef.current.setFocusCategoryId(category.编号)}
+      onBlurCapture={e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) actionsRef.current.setFocusCategoryId(null)
+      }}
+      onContextMenu={(e) => {
+        if (!isEditing) {
+          e.preventDefault()
+          e.stopPropagation()
+          actionsRef.current.openCategoryContextMenu(e, category)
+        }
+      }}
+      onMouseEnter={() => actionsRef.current.setHoverCategoryIdRef(category.编号)}
+      onMouseLeave={() => actionsRef.current.clearHoverCategoryIdRef(category.编号)}
+      draggable={false}
+      onPointerDown={(e) => !isEditing && !isExiting && actionsRef.current.handlePointerDragStart(e, 'category', category.编号)}
+      onDragStart={(e) => actionsRef.current.handleDragStart(e, 'category', category.编号)}
+      onDragEnd={(e) => actionsRef.current.handleDragEnd(e)}
+      sx={{
+        mb: 0.5,
+        borderRadius: '8px',
+        contentVisibility: isDragSessionActive || isEntering || isExiting ? 'visible' : 'auto',
+        containIntrinsicSize: 'auto 36px',
+        border: isDragging
+          ? (isMovedFromInitial
+            ? (isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66')
+            : (isDark ? '2px dashed rgba(255,255,255,0.2)' : '2px dashed rgba(0,0,0,0.2)'))
+          : '2px solid transparent',
+        opacity: isDragging ? 0.8 : 1,
+        ...getCardLifecycleStyles({
+          animationName: 'phraseManagerGroupCard',
+          isEntering,
+          isExiting,
+          maxHeight: 80,
+          marginBottom: '4px'
+        })
+      }}
+      onDragOver={(e) => {
+        actionsRef.current.handleDragOver(e)
+        actionsRef.current.handleDragEnter(e)
+      }}
+      onDrop={(e) => actionsRef.current.onCategoryDrop(e, category.编号)}
+    >
+      <ListItemButton
+        selected={isSelected}
+        disableRipple={isDragging}
+        onKeyDown={(e) => {
+          if (e.key === 'F2') {
+            e.preventDefault()
+            actionsRef.current.onCategoryF2(category)
+          }
+        }}
+        onClick={() => {
+          if (!isEditing) actionsRef.current.onCategoryClick(category.编号)
+        }}
+        onMouseMove={(e) => {
+          if (isDragging) return
+          actionsRef.current.schedulePointerVisual(e, 'highlight')
+        }}
+        onMouseLeave={(e) => {
+          actionsRef.current.resetPointerVisual(e, 'highlight')
+        }}
+        sx={{
+          borderRadius: '8px',
+          pr: 3.5,
+          position: 'relative',
+          overflow: 'hidden',
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: `radial-gradient(circle at var(--x, 50%) var(--y, 50%), ${isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(67, 52, 27, 0.05)'}, transparent 60%)`,
+            opacity: 0,
+            transition: 'opacity 0.2s',
+            pointerEvents: 'none',
+            zIndex: 1
+          },
+          '&:hover::before': {
+            opacity: isDragging ? 0 : 1,
+          },
+          transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+          '&:hover': {
+            bgcolor: isDragging ? 'transparent' : 'rgba(143, 181, 149, 0.15)'
+          },
+          '&.Mui-selected': {
+            bgcolor: 'rgba(93, 124, 102, 0.15)',
+            color: 'primary.main',
+            fontWeight: 'bold',
+            '&:hover': { bgcolor: isDragging ? 'rgba(93, 124, 102, 0.15)' : 'rgba(143, 181, 149, 0.25)' }
+          },
+          '&:hover .item-menu-button, &:focus-within .item-menu-button': { opacity: 1, pointerEvents: 'auto' }
+        }}
+      >
+        {!isEditing && !isDragSessionActive && (
+          <IconButton
+            className="item-menu-button"
+            size="small"
+            aria-label={t('tooltip.more')}
+            tabIndex={isFocused ? 0 : -1}
+            onClick={(e) => {
+              e.stopPropagation()
+              actionsRef.current.openCategoryMenu(e.currentTarget, category.编号)
+            }}
+            sx={{
+              position: 'absolute',
+              right: 4,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              zIndex: 10,
+              p: 0.5,
+              opacity: isFocused ? 1 : 0,
+              pointerEvents: isFocused ? 'auto' : 'none',
+              '&:focus-visible': { opacity: 1, pointerEvents: 'auto' },
+              transition: 'opacity 0.15s, translate 140ms cubic-bezier(0.2, 0, 0, 1)'
+            }}
+          >
+            <MoreHorizIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        )}
+
+        {isEditing ? (
+          <Box
+            component="input"
+            ref={inlineEditCategoryInputRef}
+            autoFocus
+            value={inlineEditCategoryName}
+            onChange={e => actionsRef.current.onInlineCategoryNameChange(category.编号, e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                actionsRef.current.handleSaveInlineCategory()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                actionsRef.current.handleCancelInlineCategory()
+              }
+            }}
+            onBlur={() => actionsRef.current.handleSaveInlineCategory()}
+            onClick={e => e.stopPropagation()}
+            sx={{
+              width: '100%',
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              color: 'inherit',
+              font: 'inherit',
+              fontFamily: contentFontStack,
+              p: '4px 0',
+              '&::selection': { bgcolor: 'rgba(143, 181, 149, 0.4)', color: 'inherit' },
+              zIndex: 2, position: 'relative'
+            }}
+          />
+        ) : (
+          <ListItemText
+            primary={category.名称}
+            primaryTypographyProps={{ sx: { zIndex: 2, position: 'relative', fontFamily: contentFontStack } }}
+            secondary={t('count.groups', { count: groupCount })}
+            secondaryTypographyProps={{ sx: { zIndex: 2, position: 'relative', fontSize: '0.8125rem' } }}
+          />
+        )}
+      </ListItemButton>
+    </ListItem>
+  )
+})
 
 export default function App() {
   // ==================== 设置管理 ====================
@@ -609,11 +1295,55 @@ export default function App() {
     typeof navigator !== 'undefined' ? (navigator.languages?.[0] || navigator.language) : 'zh-CN'
   ))
   const [systemTheme, setSystemTheme] = useState(() => (
-    window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    host.isDarkColors() ? 'dark' : 'light'
   ))
 
   const actualLocale = resolveLocale(settings.界面语言, systemLanguage)
   setLocale(actualLocale)
+  const dateFormatter = useMemo(
+    () => new Intl.DateTimeFormat(actualLocale, { month: 'numeric', day: 'numeric' }),
+    [actualLocale]
+  )
+  const timeFormatter = useMemo(
+    () => new Intl.DateTimeFormat(actualLocale, { hour: '2-digit', minute: '2-digit' }),
+    [actualLocale]
+  )
+  const modelOptions = useMemo(() => {
+    if (!Array.isArray(availableAiModels)) return []
+    const seen = new Set()
+    const result = []
+    availableAiModels.forEach(item => {
+      if (!item) return
+      const id = typeof item === 'string'
+        ? item.trim()
+        : String(item.id || item.name || item.model || '').trim()
+      if (!id || seen.has(id)) return
+      seen.add(id)
+      result.push({
+        id,
+        label: getAiModelDisplayName(item) || id,
+        isDefault: Boolean(typeof item === 'object' && (item.default === true || item.isDefault === true))
+      })
+    })
+    return result
+  }, [availableAiModels])
+  const defaultAiModel = useMemo(
+    () => modelOptions.find(model => model.isDefault) || modelOptions[0] || null,
+    [modelOptions]
+  )
+  const defaultAiModelName = defaultAiModel?.label || ''
+  const defaultAiModelLabel = useMemo(() => (
+    defaultAiModelName
+      ? t('settings.defaultAiModelWithCurrent', { model: defaultAiModelName })
+      : t('settings.defaultAiModel')
+  ), [actualLocale, defaultAiModelName])
+  const selectedAiModelLabel = useMemo(() => {
+    const selectedId = String(settings.人工智能模型 || '').trim()
+    if (!selectedId) return defaultAiModelLabel
+    const matched = modelOptions.find(model => model.id === selectedId)
+    return matched?.label || selectedId
+  }, [defaultAiModelLabel, modelOptions, settings.人工智能模型])
+  const currentAiModelStatusLabel = selectedAiModelLabel
   const interfaceFontStack = useMemo(
     () => createInterfaceFontStack(settings.界面字体),
     [settings.界面字体]
@@ -682,10 +1412,6 @@ export default function App() {
     })
   }, [])
 
-  useEffect(() => {
-    if (settingsOpen) refreshAiModels()
-  }, [refreshAiModels, settingsOpen])
-
   const loadLocalFonts = useCallback(async allowBrowserAccess => {
     if (localFontStatus === 'loaded' || localFontsLoadingRef.current) return
     localFontsLoadingRef.current = true
@@ -750,7 +1476,7 @@ export default function App() {
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)')
     if (!media) return undefined
-    const handleThemeChange = event => setSystemTheme(event.matches ? 'dark' : 'light')
+    const handleThemeChange = () => setSystemTheme(host.isDarkColors() ? 'dark' : 'light')
     media.addEventListener?.('change', handleThemeChange)
     return () => media.removeEventListener?.('change', handleThemeChange)
   }, [])
@@ -897,9 +1623,12 @@ export default function App() {
       return next == null ? null : normalizeCollections(next)
     })
   }, [])
-  const categories = useMemo(() => guideDemoCollections
-    ? [...storedCategories, ...guideDemoCollections.分类]
-    : storedCategories, [storedCategories, guideDemoCollections])
+  const categories = useMemo(() => {
+    const ordered = [...storedCategories].sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    return guideDemoCollections
+      ? [...guideDemoCollections.分类, ...ordered]
+      : ordered
+  }, [storedCategories, guideDemoCollections])
   const groups = useMemo(() => guideDemoCollections
     ? [...storedGroups, ...guideDemoCollections.分组]
     : storedGroups, [storedGroups, guideDemoCollections])
@@ -931,7 +1660,6 @@ export default function App() {
   const [isDragSessionActive, setIsDragSessionActive] = useState(false)
   const [visibleGroupCount, setVisibleGroupCount] = useState(100)
   const [visibleCategoryCount, setVisibleCategoryCount] = useState(100)
-  const [hoverGroupId, setHoverGroupId] = useState(null)
   const [focusGroupId, setFocusGroupId] = useState(null)
   const [hoverPhraseId, setHoverPhraseId] = useState(null)
   const [editPhrase, setStoredEditPhrase] = useState(null)
@@ -964,7 +1692,6 @@ export default function App() {
   const [inlineEditGroupName, setInlineEditGroupName] = useState('')
   const [inlineEditCategoryId, setInlineEditCategoryId] = useState(null)
   const [inlineEditCategoryName, setInlineEditCategoryName] = useState('')
-  const [hoverCategoryId, setHoverCategoryId] = useState(null)
   const [focusCategoryId, setFocusCategoryId] = useState(null)
 
   // ==================== 菜单状态 ====================
@@ -1017,6 +1744,21 @@ export default function App() {
   const aiStreamBufferRef = useRef('')
   const aiCategorizeTargetRef = useRef(null)
   const aiTitleTargetRef = useRef(null)
+
+  useEffect(() => {
+    if (settingsOpen || aiDialogOpen || Boolean(aiImportSource) || Boolean(aiError)) {
+      refreshAiModels()
+    }
+  }, [aiDialogOpen, aiError, aiImportSource, refreshAiModels, settingsOpen])
+
+  useEffect(() => {
+    if (!settingsOpen) return undefined
+    const handleWindowFocus = () => {
+      if (!aiModelsLoadedRef.current) refreshAiModels(true)
+    }
+    window.addEventListener('focus', handleWindowFocus)
+    return () => window.removeEventListener('focus', handleWindowFocus)
+  }, [refreshAiModels, settingsOpen])
 
   // ==================== DOM 与异步引用 ====================
   const searchInputRef = useRef(null)
@@ -1077,8 +1819,12 @@ export default function App() {
   const redoHistoryEntityCountRef = useRef(0)
   const latestHistoryUiRef = useRef(null)
   const latestGuideStepRef = useRef(-1)
+  const [pluginEnterTick, setPluginEnterTick] = useState(0)
   const isFirstRender = useRef(true)
   const pendingActionRef = useRef(null)
+  const pendingScrollPhraseIdRef = useRef(null)
+  const globalKeyDownRef = useRef(null)
+  const listItemActionsRef = useRef(null)
   const editPhraseRef = useRef(null)
   const savePhraseRef = useRef(null)
   const createPhraseRef = useRef(null)
@@ -1106,8 +1852,10 @@ export default function App() {
 
   editPhraseRef.current = editPhrase
 
-  // 性能优化：使用引用追踪高频变化的悬停状态，避免事件监听器频繁重绑。
+  // 性能优化：使用引用追踪高频变化的悬停状态，避免事件监听器频繁重绑与整树重渲染。
   const hoverPhraseIdRef = useRef(null)
+  const hoverGroupIdRef = useRef(null)
+  const hoverCategoryIdRef = useRef(null)
 
   useEffect(() => { hoverPhraseIdRef.current = hoverPhraseId }, [hoverPhraseId])
   // 指针特效只改变视觉样式。把布局读取和样式写入合并到一个动画帧内，
@@ -1376,6 +2124,10 @@ export default function App() {
   }, [groups.length, phrases.length, visibleCount, visibleGroupCount, visibleCategoryCount, searchText, selectedGroupId, selectedCategoryId, scheduleOverflowCheck])
 
   useEffect(() => {
+    if (!searchText) {
+      setDebouncedSearchText('')
+      return undefined
+    }
     const timer = setTimeout(() => setDebouncedSearchText(searchText), 150)
     return () => clearTimeout(timer)
   }, [searchText])
@@ -1461,7 +2213,7 @@ export default function App() {
     }
 
     pendingActionRef.current = null
-  }, [categories, groups, phrases])
+  }, [categories, groups, phrases, groupsByCategory, pluginEnterTick])
 
   const persistLastViewedSelection = useCallback(() => {
     const { 所属分类编号, 所属分组编号 } = latestSelectionRef.current
@@ -1492,21 +2244,26 @@ export default function App() {
   // uTools 进入插件时的初始化入口。
   useEffect(() => {
     const disposeEnter = host.onPluginEnter(async ({ code, payload }) => {
+      setSystemTheme(host.isDarkColors() ? 'dark' : 'light')
+      aiModelsLoadedRef.current = false
       let shouldStartGuide = false
-      try {
-        const storage = getDbStorage()
-        const hasExistingData = [
-          'app_settings',
-          'phrase-manager/v4/storage-version',
-          'phrase-manager/v4/group/index',
-          'phrase-manager/v4/category/index',
-          'phrase-manager/v4/phrase/index'
-        ].some(key => storage?.getItem(key) != null)
-        const hasOpened = Boolean(storage?.getItem(FIRST_OPEN_GUIDE_STORAGE_KEY))
-        shouldStartGuide = !hasOpened && !hasExistingData
-        if (!hasOpened) storage?.setItem(FIRST_OPEN_GUIDE_STORAGE_KEY, '1')
-      } catch (error) {
-        console.warn('[Guide] Failed to initialize first-open marker:', error)
+      const isMainEntry = !code || code === FEATURE_CODES.main
+      if (isMainEntry) {
+        try {
+          const storage = getDbStorage()
+          const hasExistingData = [
+            'app_settings',
+            'phrase-manager/v4/storage-version',
+            'phrase-manager/v4/group/index',
+            'phrase-manager/v4/category/index',
+            'phrase-manager/v4/phrase/index'
+          ].some(key => storage?.getItem(key) != null)
+          const hasOpened = Boolean(storage?.getItem(FIRST_OPEN_GUIDE_STORAGE_KEY))
+          shouldStartGuide = !hasOpened && !hasExistingData
+          if (!hasOpened) storage?.setItem(FIRST_OPEN_GUIDE_STORAGE_KEY, '1')
+        } catch (error) {
+          console.warn('[Guide] Failed to initialize first-open marker:', error)
+        }
       }
 
       loadData({ restoreStartupSelection: true, reconcileLocalChanges: true })
@@ -1553,6 +2310,7 @@ export default function App() {
             type: 'jump-group',
             payload: { 所属分组编号: targetGroup.编号, 所属分类编号: targetGroup.所属分类编号 }
           }
+          setPluginEnterTick(tick => tick + 1)
           return
         }
 
@@ -1565,12 +2323,15 @@ export default function App() {
             type: 'jump-category',
             payload: { 所属分类编号: targetCategory.编号 }
           }
+          setPluginEnterTick(tick => tick + 1)
           return
         }
       } else if (code === FEATURE_CODES.create) {
         pendingActionRef.current = { type: 'create', payload }
+        setPluginEnterTick(tick => tick + 1)
       } else if (code === FEATURE_CODES.search) {
         pendingActionRef.current = { type: 'search', payload }
+        setPluginEnterTick(tick => tick + 1)
       }
     })
 
@@ -1594,7 +2355,11 @@ export default function App() {
       const baseCollections = lastPersistedCollectionsRef.current || localCollections
       const activeDraft = editPhraseRef.current
       const draftOriginal = activeDraft && localCollections.常用语.find(item => item.编号 === activeDraft.编号)
-      const protectedPhraseIds = draftOriginal && !phraseEditFieldsEqual(draftOriginal, activeDraft)
+      const draftIsDirty = Boolean(draftOriginal && (
+        !phraseEditFieldsEqual(draftOriginal, activeDraft) ||
+        (draftOriginal.是否新建 && String(activeDraft.内容 || '').trim())
+      ))
+      const protectedPhraseIds = draftIsDirty
         ? new Set([activeDraft.编号])
         : new Set()
       const queuedUsage = pendingUsageIncrementsRef.current
@@ -1741,6 +2506,34 @@ export default function App() {
     setSnackbar({ open: true, message, severity, id: Date.now() })
   }, [])
 
+  const isDraftPhraseDirty = useCallback((original, draft) => {
+    if (!original || !draft) return false
+    if (!phraseEditFieldsEqual(original, draft)) return true
+    return Boolean(original.是否新建 && String(draft.内容 || '').trim())
+  }, [])
+
+  const discardTransientPhraseIfUnsaved = useCallback((phraseId) => {
+    if (!phraseId) return false
+    const current = latestCollectionsRef.current
+    const target = current.常用语.find(item => item.编号 === phraseId)
+    if (!target?.是否新建) return false
+    setPhrases(prev => prev.filter(item => item.编号 !== phraseId))
+    setCopiedPhraseIds(prev => {
+      if (!prev.has(phraseId)) return prev
+      const next = new Set(prev)
+      next.delete(phraseId)
+      return next
+    })
+    setSelectedPhraseIds(prev => {
+      if (!prev.has(phraseId)) return prev
+      const next = new Set(prev)
+      next.delete(phraseId)
+      return next
+    })
+    setLastSelectedPhraseId(prev => (prev === phraseId ? null : prev))
+    return true
+  }, [setPhrases])
+
   const requestPhraseSelection = useCallback((phraseId) => {
     if (GUIDE_PHRASE_IDS.has(phraseId)) {
       showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
@@ -1749,7 +2542,7 @@ export default function App() {
     const draft = editPhraseRef.current
     if (draft?.编号 === phraseId) return
     const original = draft && latestCollectionsRef.current.常用语.find(p => p.编号 === draft.编号)
-    const dirty = Boolean(original && !phraseEditFieldsEqual(original, draft))
+    const dirty = isDraftPhraseDirty(original, draft)
     if (dirty) {
       pendingPhraseCreationRef.current = null
       pendingPhraseSelectionRef.current = phraseId
@@ -1757,11 +2550,14 @@ export default function App() {
       setExitDialogOpen(true)
       return
     }
+    if (original?.是否新建) {
+      discardTransientPhraseIfUnsaved(original.编号)
+    }
     pendingPhraseCreationRef.current = null
     pendingPhraseSelectionRef.current = null
     isExitingRef.current = false
     setSelectedPhraseId(phraseId)
-  }, [])
+  }, [discardTransientPhraseIfUnsaved, isDraftPhraseDirty, showSnackbar])
 
   // 以最近一次持久化快照为基线合并云端数据：本地未修改的实体接受远端版本，
   // 本地尚未保存的实体保留本地版本。
@@ -1769,14 +2565,14 @@ export default function App() {
     const handleDbPull = () => {
       const draft = editPhraseRef.current
       const original = draft && latestCollectionsRef.current.常用语.find(item => item.编号 === draft.编号)
-      if (original && !phraseEditFieldsEqual(original, draft)) {
+      if (isDraftPhraseDirty(original, draft)) {
         showSnackbar(t('snackbar.cloudUpdatedDraftPreserved'), 'warning')
       }
       loadData({ restoreStartupSelection: false, reconcileLocalChanges: true })
     }
     const disposer = host.onDbPull(handleDbPull)
     return typeof disposer === 'function' ? disposer : undefined
-  }, [loadData, showSnackbar])
+  }, [isDraftPhraseDirty, loadData, showSnackbar])
 
   // ==================== AI 辅助函数 ====================
   // AI 生成/优化常用语内容（流式）
@@ -1976,7 +2772,7 @@ export default function App() {
   }, [settings.人工智能模型, settings.人工智能标题提示词])
 
   const handleAiCategorizeEditPhrase = async () => {
-    if (!editPhrase.内容?.trim()) {
+    if (!editPhrase?.内容?.trim()) {
       showSnackbar(t('ai.inputRequired'), 'warning')
       return
     }
@@ -1985,10 +2781,16 @@ export default function App() {
     if (suggested?.__error) return
     if (suggested && suggested.topLevelCategory && suggested.childGroup) {
       const currentCollections = latestCollectionsRef.current
-      const topLevelCategory = currentCollections.分类.find(item => item.名称 === suggested.topLevelCategory)
-      const childGroup = currentCollections.分组.find(item => (
-        item.名称 === suggested.childGroup && item.所属分类编号 === topLevelCategory?.编号
+      const candidateCategories = currentCollections.分类.filter(item => !item?.是否新建 && !item?.是否引导演示)
+      const suggestedCategoryLower = suggested.topLevelCategory.toLowerCase()
+      const topLevelCategory = candidateCategories.find(item => item.名称 === suggested.topLevelCategory) ||
+        candidateCategories.find(item => String(item.名称 || '').trim().toLowerCase() === suggestedCategoryLower)
+      const candidateGroups = currentCollections.分组.filter(item => (
+        !item?.是否新建 && !item?.是否引导演示 && item.所属分类编号 === topLevelCategory?.编号
       ))
+      const suggestedGroupLower = suggested.childGroup.toLowerCase()
+      const childGroup = candidateGroups.find(item => item.名称 === suggested.childGroup) ||
+        candidateGroups.find(item => String(item.名称 || '').trim().toLowerCase() === suggestedGroupLower)
       if (topLevelCategory && childGroup) {
         const currentGroupId = String(editPhraseRef.current?.所属分组编号 ?? '').trim()
         const suggestedGroupId = String(childGroup.编号 ?? '').trim()
@@ -1999,10 +2801,11 @@ export default function App() {
         recordHistoryRef.current()
         const nextDraft = editPhraseRef.current ? { ...editPhraseRef.current, 所属分组编号: childGroup.编号 } : null
         editPhraseRef.current = nextDraft
+        if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = nextDraft
         setSelectedCategoryId(topLevelCategory.编号)
         setSelectedGroupId(childGroup.编号)
         setEditPhrase(nextDraft)
-        showSnackbar(t('ai.categorized', { category: suggested.topLevelCategory, group: suggested.childGroup }))
+        showSnackbar(t('ai.categorized', { category: topLevelCategory.名称, group: childGroup.名称 }))
       } else if (!topLevelCategory) {
         showSnackbar(t('ai.categoryNotFound', { category: suggested.topLevelCategory }), 'warning')
       } else {
@@ -2362,6 +3165,53 @@ export default function App() {
     updateEditPhraseDraft(updates)
   }
 
+  const pruneDeletedEntities = useCallback(({ groupIds = null, phraseIds = null } = {}) => {
+    const deletedGroups = groupIds instanceof Set ? groupIds : new Set(groupIds || [])
+    const deletedPhrases = phraseIds instanceof Set ? phraseIds : new Set(phraseIds || [])
+    if (deletedPhrases.size > 0) {
+      if (selectedPhraseId != null && deletedPhrases.has(selectedPhraseId)) {
+        editPhraseRef.current = null
+        if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = null
+        setSelectedPhraseId(null)
+        setEditPhrase(null)
+      }
+      setSelectedPhraseIds(prev => {
+        if (prev.size === 0) return prev
+        let changed = false
+        const next = new Set()
+        prev.forEach(id => {
+          if (deletedPhrases.has(id)) changed = true
+          else next.add(id)
+        })
+        return changed ? next : prev
+      })
+      setCopiedPhraseIds(prev => {
+        if (prev.size === 0) return prev
+        let changed = false
+        const next = new Set()
+        prev.forEach(id => {
+          if (deletedPhrases.has(id)) changed = true
+          else next.add(id)
+        })
+        return changed ? next : prev
+      })
+      setLastSelectedPhraseId(prev => (prev != null && deletedPhrases.has(prev) ? null : prev))
+    }
+    if (deletedGroups.size > 0) {
+      setSelectedGroupIds(prev => {
+        if (prev.size === 0) return prev
+        let changed = false
+        const next = new Set()
+        prev.forEach(id => {
+          if (deletedGroups.has(id)) changed = true
+          else next.add(id)
+        })
+        return changed ? next : prev
+      })
+      setLastSelectedGroupId(prev => (prev != null && deletedGroups.has(prev) ? null : prev))
+    }
+  }, [selectedPhraseId, setEditPhrase])
+
   // 分组操作
   const handleCreateGroup = () => {
     // 打开新的编辑器前先完成上一个内联编辑项；名称重复校验失败时，
@@ -2435,6 +3285,8 @@ export default function App() {
     // 删除父级时必须从完整运行态集合收集子级；索引会主动忽略空名称的
     // 瞬态编辑项，若只读索引会留下孤儿常用语。
     const current = latestCollectionsRef.current
+    const targetGroup = current.分组.find(group => group.编号 === id)
+    if (!targetGroup) return
     const childPhraseIds = current.常用语
       .filter(phrase => String(phrase.所属分组编号) === String(id))
       .map(phrase => phrase.编号)
@@ -2443,9 +3295,19 @@ export default function App() {
       ...childPhraseIds.map(phraseId => ({ type: 'phrase', id: phraseId }))
     ], () => {
       addToHistory()
+      const latest = latestCollectionsRef.current
+      const siblingGroups = latest.分组
+        .filter(group => String(group.所属分类编号) === String(targetGroup.所属分类编号))
+        .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+      const deletedIdx = siblingGroups.findIndex(group => group.编号 === id)
+      const remainingSiblings = siblingGroups.filter(group => group.编号 !== id && !group.是否新建)
       setGroups(prev => prev.filter(group => group.编号 !== id))
       setPhrases(prev => prev.filter(p => p.所属分组编号 !== id))
-      if (selectedGroupId === id) setSelectedGroupId(null)
+      if (selectedGroupId === id) {
+        const nextIdx = deletedIdx > 0 ? Math.min(deletedIdx - 1, remainingSiblings.length - 1) : 0
+        setSelectedGroupId(remainingSiblings[nextIdx]?.编号 || null)
+      }
+      pruneDeletedEntities({ groupIds: [id], phraseIds: childPhraseIds })
       showSnackbar(t('snackbar.groupDeleted'))
     })
   }
@@ -2535,6 +3397,7 @@ export default function App() {
       setSelectedGroupId(newId)
       if (nextEditPhrase !== activeDraft) {
         editPhraseRef.current = nextEditPhrase
+        if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = nextEditPhrase
         setEditPhrase(nextEditPhrase)
       }
       setInlineEditGroupId(null)
@@ -2567,6 +3430,7 @@ export default function App() {
     }
   }
   const handleCancelInlineGroup = () => {
+    duplicateWarningShownRef.current = false
     const draftId = inlineGroupDraftRef.current.编号
     const temporaryId = String(draftId || '').startsWith('new-group-') ? draftId : null
     inlineGroupDraftRef.current = { 编号: null, 名称: '' }
@@ -2601,6 +3465,7 @@ export default function App() {
         if (childPhraseIds.length > 0) {
           setPhrases(prev => prev.filter(phrase => !childPhraseIds.includes(phrase.编号)))
         }
+        pruneDeletedEntities({ groupIds: [temporaryId], phraseIds: childPhraseIds })
       })
     }
   }
@@ -2658,6 +3523,7 @@ export default function App() {
     // 与删除分组相同，这里不能只依赖用于显示的索引，否则空名称的瞬态
     // 分组及其常用语会在删除分类后继续留在内存中。
     const current = latestCollectionsRef.current
+    if (!current.分类.some(category => category.编号 === id)) return
     const childGroupIds = current.分组
       .filter(group => String(group.所属分类编号) === String(id))
       .map(group => group.编号)
@@ -2671,18 +3537,20 @@ export default function App() {
       ...childPhraseIds.map(phraseId => ({ type: 'phrase', id: phraseId }))
     ], () => {
       addToHistory()
+      const latest = latestCollectionsRef.current
+      const orderedCategories = [...latest.分类].sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+      const currentIndex = orderedCategories.findIndex(category => category.编号 === id)
+      const remainingCategories = orderedCategories.filter(category => category.编号 !== id && !category.是否新建)
       setGroups(prev => prev.filter(group => group.所属分类编号 !== id))
       setPhrases(prev => prev.filter(p => !childGroupIdSet.has(p.所属分组编号)))
       setCategories(prev => prev.filter(category => category.编号 !== id))
       if (selectedCategoryId === id) {
-        const currentIndex = current.分类.findIndex(category => category.编号 === id)
-        const remainingCategories = current.分类.filter(category => category.编号 !== id)
         if (remainingCategories.length > 0) {
-          const newIndex = currentIndex > 0 ? currentIndex - 1 : 0
+          const newIndex = currentIndex > 0 ? Math.min(currentIndex - 1, remainingCategories.length - 1) : 0
           const newSelectedCategory = remainingCategories[newIndex]
           setSelectedCategoryId(newSelectedCategory.编号)
-          const firstGroupInNewCategory = current.分组
-            .filter(group => String(group.所属分类编号) === String(newSelectedCategory.编号))
+          const firstGroupInNewCategory = latest.分组
+            .filter(group => String(group.所属分类编号) === String(newSelectedCategory.编号) && !group.是否新建)
             .sort((left, right) => (Number(left.排序) || 0) - (Number(right.排序) || 0))[0]
           setSelectedGroupId(firstGroupInNewCategory?.编号 || null)
         } else {
@@ -2692,6 +3560,7 @@ export default function App() {
       } else if (selectedGroupId != null && childGroupIdSet.has(selectedGroupId)) {
         setSelectedGroupId(null)
       }
+      pruneDeletedEntities({ groupIds: childGroupIdSet, phraseIds: childPhraseIds })
       showSnackbar(t('snackbar.categoryDeleted'))
     })
   }
@@ -2724,12 +3593,16 @@ export default function App() {
 
     const isDuplicate = current.分类.some(category => category.名称 === trimmedName && category.编号 !== draftId)
     if (isDuplicate) {
+      if (!duplicateWarningShownRef.current) {
+        duplicateWarningShownRef.current = true
         showSnackbar(t('snackbar.categoryNameExists'), 'warning')
+      }
       requestAnimationFrame(() => {
         inlineEditCategoryInputRef.current?.focus()
       })
       return { ok: false, status: 'duplicate', id: draftId }
     }
+    duplicateWarningShownRef.current = false
 
     if (isNew) {
       const temporary = current.分类.find(category => category.编号 === draftId)
@@ -2879,6 +3752,7 @@ export default function App() {
       setSelectedGroupId(groupId)
       if (nextDraft) {
         editPhraseRef.current = nextDraft
+        if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = nextDraft
         setEditPhrase(nextDraft)
       }
       setCreateCollectionDialog(null)
@@ -2915,6 +3789,7 @@ export default function App() {
     setSelectedGroupId(groupId)
     if (nextDraft) {
       editPhraseRef.current = nextDraft
+      if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = nextDraft
       setEditPhrase(nextDraft)
     }
     setCreateCollectionDialog(null)
@@ -2924,8 +3799,9 @@ export default function App() {
   }
 
   const handleCancelInlineCategory = () => {
+    duplicateWarningShownRef.current = false
     const draftId = inlineCategoryDraftRef.current.编号
-      const temporaryId = String(draftId || '').startsWith('new-category-') ? draftId : null
+    const temporaryId = String(draftId || '').startsWith('new-category-') ? draftId : null
     inlineCategoryDraftRef.current = { 编号: null, 名称: '' }
     setInlineEditCategoryId(null)
     setInlineEditCategoryName('')
@@ -2967,26 +3843,39 @@ export default function App() {
         if (childPhraseIds.length > 0) {
           setPhrases(prev => prev.filter(phrase => !childPhraseIds.includes(phrase.编号)))
         }
+        pruneDeletedEntities({ groupIds: childGroupIdSet, phraseIds: childPhraseIds })
       })
     }
   }
 
   const handleMoveCategoryToTop = (id) => {
+    if (id === GUIDE_IDS.category) {
+      showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
+      return
+    }
+    const sorted = [...latestCollectionsRef.current.分类].sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    const idx = sorted.findIndex(category => category.编号 === id)
+    if (idx <= 0) return
     addToHistory()
-    setCategories(prev => {
-      const minOrder = Math.min(...prev.map(category => category.排序 || 0), 0)
-      return prev.map(category => category.编号 === id ? { ...category, 排序: minOrder - 1 } : category)
-        .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-    })
+    const [moved] = sorted.splice(idx, 1)
+    sorted.unshift(moved)
+    setCategories(sorted.map((category, index) => (category.排序 === index ? category : { ...category, 排序: index })))
+    showSnackbar(t('snackbar.movedToTop'))
   }
 
   const handleMoveCategoryToBottom = (id) => {
+    if (id === GUIDE_IDS.category) {
+      showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
+      return
+    }
+    const sorted = [...latestCollectionsRef.current.分类].sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    const idx = sorted.findIndex(category => category.编号 === id)
+    if (idx < 0 || idx === sorted.length - 1) return
     addToHistory()
-    setCategories(prev => {
-      const maxOrder = Math.max(...prev.map(category => category.排序 || 0), 0)
-      return prev.map(category => category.编号 === id ? { ...category, 排序: maxOrder + 1 } : category)
-        .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-    })
+    const [moved] = sorted.splice(idx, 1)
+    sorted.push(moved)
+    setCategories(sorted.map((category, index) => (category.排序 === index ? category : { ...category, 排序: index })))
+    showSnackbar(t('snackbar.movedToBottom'))
   }
 
   // 触发翻转动画
@@ -3052,6 +3941,7 @@ export default function App() {
       const cleanDraft = { ...original }
       if (editPhraseRef.current?.编号 === original.编号) {
         editPhraseRef.current = cleanDraft
+        if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = cleanDraft
         setEditPhrase(cleanDraft)
       }
       if (!silent) showSnackbar(t('snackbar.noChanges'), 'info')
@@ -3093,6 +3983,7 @@ export default function App() {
     if (editPhraseRef.current?.编号 === persistedPhrase.编号) {
       const cleanDraft = { ...persistedPhrase }
       editPhraseRef.current = cleanDraft
+      if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = cleanDraft
       setEditPhrase(cleanDraft)
     }
 
@@ -3181,19 +4072,15 @@ export default function App() {
   const handleEndGuide = (isSkipped = false) => {
     setGuideDemoCollections(null)
     setGuideStep(-1)
+    if (isPreviewMode && GUIDE_PHRASE_IDS.has(previewPhraseId)) {
+      setIsPreviewMode(false)
+      setPreviewPhraseId(null)
+    }
     // 如果当前位于演示分类，结束引导后恢复默认选择。
     if (selectedCategoryId === GUIDE_IDS.category) {
-      // 切换到其他可用分类
-      const remainingCategories = storedCategories
-      if (remainingCategories.length > 0) {
-        const firstCategory = remainingCategories[0]
-        setSelectedCategoryId(firstCategory.编号)
-        const firstGroup = storedGroups.find(group => group.所属分类编号 === firstCategory.编号)
-        setSelectedGroupId(firstGroup?.编号 || null)
-      } else {
-        setSelectedCategoryId(null)
-        setSelectedGroupId(null)
-      }
+      const selection = resolveLibrarySelection(storedCategories, storedGroups)
+      setSelectedCategoryId(selection.categoryId)
+      setSelectedGroupId(selection.groupId)
     }
 
     if (!isSkipped) {
@@ -3231,32 +4118,44 @@ export default function App() {
     if (!skipDirtyCheck) {
       const activeDraft = editPhraseRef.current
       const original = activeDraft && latestCollectionsRef.current.常用语.find(phrase => phrase.编号 === activeDraft.编号)
-      if (original && !phraseEditFieldsEqual(original, activeDraft)) {
+      if (isDraftPhraseDirty(original, activeDraft)) {
         pendingPhraseSelectionRef.current = null
         pendingPhraseCreationRef.current = { initialContent: typeof initialContent === 'string' ? initialContent : '' }
         isExitingRef.current = true
         setExitDialogOpen(true)
         return { ok: false, status: 'confirmation-required' }
       }
+      if (original?.是否新建) {
+        discardTransientPhraseIfUnsaved(original.编号)
+        editPhraseRef.current = null
+        if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = null
+      }
     }
 
     const current = latestCollectionsRef.current
     const selection = latestSelectionRef.current
-    const targetCategoryId = committedCategoryId || selection.所属分类编号
+    const rawCategoryId = committedCategoryId || selection.所属分类编号
+    const validSelectedCategory = current.分类.find(item => (
+      String(item.编号) === String(rawCategoryId) && !item.是否新建 && !item.是否引导演示
+    ))
+    const fallbackCategory = validSelectedCategory || [...current.分类]
+      .filter(item => !item.是否新建 && !item.是否引导演示)
+      .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))[0] || null
+    const targetCategoryId = fallbackCategory?.编号 || null
+
     let targetGroupId = committedGroupId || selection.所属分组编号
-    let targetGroup = current.分组.find(group => String(group.编号) === String(targetGroupId) && !group.是否新建)
+    let targetGroup = current.分组.find(group => (
+      String(group.编号) === String(targetGroupId) && !group.是否新建 && !group.是否引导演示
+    ))
 
     if (targetGroup && targetCategoryId && String(targetGroup.所属分类编号) !== String(targetCategoryId)) {
       targetGroup = null
       targetGroupId = null
     }
-    if (!targetGroup) {
-      const category = current.分类.find(item => String(item.编号) === String(targetCategoryId) && !item.是否新建)
-      if (category) {
-        targetGroup = current.分组
-          .filter(group => String(group.所属分类编号) === String(category.编号) && !group.是否新建)
-          .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))[0]
-      }
+    if (!targetGroup && fallbackCategory) {
+      targetGroup = current.分组
+        .filter(group => String(group.所属分类编号) === String(fallbackCategory.编号) && !group.是否新建 && !group.是否引导演示)
+        .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))[0]
       if (targetGroup) targetGroupId = targetGroup.编号
     }
     if (!targetGroup) {
@@ -3302,13 +4201,11 @@ export default function App() {
       showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
       return
     }
+    if (!latestCollectionsRef.current.常用语.some(p => p.编号 === id)) return
     animateCardRemoval([{ type: 'phrase', id }], () => {
       addToHistory()
       setPhrases(prev => prev.filter(p => p.编号 !== id))
-      if (selectedPhraseId === id) {
-        setSelectedPhraseId(null)
-        setEditPhrase(null)
-      }
+      pruneDeletedEntities({ phraseIds: [id] })
       showSnackbar(t('snackbar.phraseDeleted'))
     })
   }
@@ -3505,13 +4402,22 @@ export default function App() {
 
     animateCardRemoval(cardsToDelete, () => {
       addToHistory()
+      const latest = latestCollectionsRef.current
       setPhrases(prev => prev.filter(p => !phraseIdsToDelete.has(p.编号)))
       if (groupIdsToDelete.size > 0) {
         setGroups(prev => prev.filter(group => !groupIdsToDelete.has(group.编号)))
         if (selectedGroupId && groupIdsToDelete.has(selectedGroupId)) {
-          setSelectedGroupId(null)
+          const remainingSiblings = latest.分组
+            .filter(group => (
+              String(group.所属分类编号) === String(selectedCategoryId) &&
+              !groupIdsToDelete.has(group.编号) &&
+              !group.是否新建
+            ))
+            .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+          setSelectedGroupId(remainingSiblings[0]?.编号 || null)
         }
       }
+      pruneDeletedEntities({ groupIds: groupIdsToDelete, phraseIds: phraseIdsToDelete })
 
       const count = phraseIdsToDelete.size + groupIdsToDelete.size
       showSnackbar(t('snackbar.itemsDeleted', { count }))
@@ -3529,20 +4435,29 @@ export default function App() {
     const targetCategory = targetGroup && current.分类.find(category => (
       String(category.编号) === String(targetGroup.所属分类编号)
     ))
-    if (!targetGroup || !targetCategory) return
+    if (!targetGroup || !targetCategory || targetGroup.是否新建 || targetGroup.是否引导演示 || targetCategory.是否新建 || targetCategory.是否引导演示) return
+    const movableIds = new Set(current.常用语
+      .filter(phrase => selectedPhraseIds.has(phrase.编号) && !phrase.是否引导演示 && String(phrase.所属分组编号) !== String(targetGroupId))
+      .map(phrase => phrase.编号))
+    if (movableIds.size === 0) {
+      setBatchMoveAnchor(null)
+      setBatchMode(false)
+      setSelectedPhraseIds(new Set())
+      return
+    }
     addToHistory()
     const targetPhrases = current.常用语
       .filter(phrase => String(phrase.所属分组编号) === String(targetGroupId))
     let maxOrder = Math.max(...targetPhrases.map(p => p.排序 || 0), -1)
 
     setPhrases(prev => prev.map(p => {
-      if (selectedPhraseIds.has(p.编号)) {
+      if (movableIds.has(p.编号)) {
         maxOrder++
         return { ...p, 所属分组编号: targetGroupId, 排序: maxOrder }
       }
       return p
     }))
-    showSnackbar(t('snackbar.phrasesMoved', { count: selectedPhraseIds.size }))
+    showSnackbar(t('snackbar.phrasesMoved', { count: movableIds.size }))
     triggerConfetti()
     setSelectedPhraseIds(new Set())
     setBatchMoveAnchor(null)
@@ -3560,17 +4475,36 @@ export default function App() {
     const currentPhrases = current.常用语
     const currentGroupById = new Map(currentGroups.map(group => [String(group.编号), group]))
     const targetCategory = current.分类.find(category => String(category.编号) === String(targetCategoryId))
-    if (!targetCategory) return
+    if (!targetCategory || targetCategory.是否新建 || targetCategory.是否引导演示) return
+
+    // 1. 收集选中的分组与常用语（排除引导演示及未命名新建分组）
+    const selectedGroups = currentGroups.filter(group => selectedGroupIds.has(group.编号) && !group.是否新建 && !group.是否引导演示)
+    const selectedGroupIdSet = new Set(selectedGroups.map(group => group.编号))
+    const selectedPhrasesList = currentPhrases.filter(phrase => selectedPhraseIds.has(phrase.编号) && !phrase.是否引导演示)
+    if (selectedGroups.length === 0 && selectedPhrasesList.length === 0) return
+
     addToHistory()
 
-    // 1. 收集选中的分组
-    const selectedGroups = currentGroups.filter(group => selectedGroupIds.has(group.编号))
-
-    // 2. 收集选中的常用语
-    const selectedPhrasesList = currentPhrases.filter(phrase => selectedPhraseIds.has(phrase.编号))
+    // 2. 为跨分类移动的选中分组计算去重后的名称和目标排序
+    const stationaryTargetGroups = currentGroups.filter(group => (
+      String(group.所属分类编号) === String(targetCategoryId) && !selectedGroupIdSet.has(group.编号)
+    ))
+    const movedGroupMeta = new Map()
+    const occupiedGroupsInTarget = [...stationaryTargetGroups]
+    let nextTargetGroupOrder = Math.max(...stationaryTargetGroups.map(group => Number(group.排序) || 0), -1) + 1
+    selectedGroups.forEach(group => {
+      if (String(group.所属分类编号) === String(targetCategoryId)) {
+        occupiedGroupsInTarget.push(group)
+        return
+      }
+      const uniqueName = getUniqueCollectionName(occupiedGroupsInTarget, String(group.名称 || '').trim() || t('defaults.groupName'))
+      const updatedGroup = { ...group, 名称: uniqueName, 所属分类编号: targetCategoryId, 排序: nextTargetGroupOrder++ }
+      movedGroupMeta.set(group.编号, updatedGroup)
+      occupiedGroupsInTarget.push(updatedGroup)
+    })
 
     // 3. 找出"孤儿"常用语（不属于任何选中分组的常用语）
-    const orphanPhrases = selectedPhrasesList.filter(p => !selectedGroupIds.has(p.所属分组编号))
+    const orphanPhrases = selectedPhrasesList.filter(p => !selectedGroupIdSet.has(p.所属分组编号))
 
     // 4. 为孤儿常用语创建或复用分组
     const orphanGroupIds = [...new Set(orphanPhrases.map(p => p.所属分组编号))]
@@ -3583,41 +4517,35 @@ export default function App() {
     const newGroups = []
     const now = Date.now()
 
-    const targetCategoryGroups = currentGroups
-      .filter(group => String(group.所属分类编号) === String(targetCategoryId))
     orphanGroups.forEach(sourceGroup => {
-      // 检查目标分类是否已有同名分组
+      if (String(sourceGroup.所属分类编号) === String(targetCategoryId)) return
       const sourceName = String(sourceGroup.名称 || '').trim() || t('defaults.uncategorized')
-      const existingGroup = targetCategoryGroups.find(group => String(group.名称 || '').trim() === sourceName && !selectedGroupIds.has(group.编号)) ||
-        newGroups.find(group => String(group.名称 || '').trim() === sourceName)
+      const existingGroup = occupiedGroupsInTarget.find(group => (
+        !group.是否新建 && !group.是否引导演示 && String(group.名称 || '').trim() === sourceName
+      ))
 
       if (existingGroup) {
-        // 复用已有分组
         groupMapping.set(sourceGroup.编号, existingGroup.编号)
       } else {
-        // 创建新分组
         const newGroupId = generateId()
-        const name = getUniqueCollectionName([...targetCategoryGroups, ...newGroups], sourceName)
-        groupMapping.set(sourceGroup.编号, newGroupId)
-        newGroups.push({
+        const name = getUniqueCollectionName(occupiedGroupsInTarget, sourceName)
+        const createdGroup = {
           编号: newGroupId,
           名称: name,
           所属分类编号: targetCategoryId,
-          排序: targetCategoryGroups.length + newGroups.length,
+          排序: nextTargetGroupOrder++,
           创建时间: now
-        })
+        }
+        groupMapping.set(sourceGroup.编号, newGroupId)
+        newGroups.push(createdGroup)
+        occupiedGroupsInTarget.push(createdGroup)
       }
     })
 
     // 5. 更新分组：移动选中分组到目标分类 + 添加新分组
     setGroups(prev => {
-      let updated = prev.map(group => {
-        if (selectedGroupIds.has(group.编号)) {
-          return { ...group, 所属分类编号: targetCategoryId }
-        }
-        return group
-      })
-      return [...updated, ...newGroups]
+      const updated = prev.map(group => movedGroupMeta.get(group.编号) || group)
+      return newGroups.length > 0 ? [...updated, ...newGroups] : updated
     })
 
     // 6. 更新常用语：孤儿常用语移动到新/复用分组
@@ -3731,16 +4659,26 @@ export default function App() {
     if (selectedGroupIds.size > 0) {
       setGroups(prev => {
         const orderMap = new Map()
-        const categoryIds = new Set(prev.map(group => group.所属分类编号))
-        categoryIds.forEach(categoryId => {
-          const items = prev.filter(group => group.所属分类编号 === categoryId).sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-          const ordered = [
-            ...items.filter(group => selectedGroupIds.has(group.编号)),
-            ...items.filter(group => !selectedGroupIds.has(group.编号))
-          ]
-          ordered.forEach((group, index) => orderMap.set(group.编号, index))
+        const buckets = new Map()
+        prev.forEach(group => {
+          const list = buckets.get(group.所属分类编号)
+          if (list) list.push(group)
+          else buckets.set(group.所属分类编号, [group])
         })
-        return prev.map(group => ({ ...group, 排序: orderMap.get(group.编号) ?? group.排序 }))
+        buckets.forEach(items => {
+          items.sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+          let index = 0
+          items.forEach(group => {
+            if (selectedGroupIds.has(group.编号)) orderMap.set(group.编号, index++)
+          })
+          items.forEach(group => {
+            if (!selectedGroupIds.has(group.编号)) orderMap.set(group.编号, index++)
+          })
+        })
+        return prev.map(group => {
+          const nextOrder = orderMap.get(group.编号)
+          return nextOrder == null || nextOrder === group.排序 ? group : { ...group, 排序: nextOrder }
+        })
       })
     }
 
@@ -3748,12 +4686,26 @@ export default function App() {
     if (selectedPhraseIds.size > 0) {
       setPhrases(prev => {
         const orderMap = new Map()
-        new Set(prev.map(p => p.所属分组编号)).forEach(groupId => {
-          const items = prev.filter(p => p.所属分组编号 === groupId).sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-          const ordered = [...items.filter(p => selectedPhraseIds.has(p.编号)), ...items.filter(p => !selectedPhraseIds.has(p.编号))]
-          ordered.forEach((p, index) => orderMap.set(p.编号, index))
+        const buckets = new Map()
+        prev.forEach(p => {
+          const list = buckets.get(p.所属分组编号)
+          if (list) list.push(p)
+          else buckets.set(p.所属分组编号, [p])
         })
-        return prev.map(p => ({ ...p, 排序: orderMap.get(p.编号) ?? p.排序 }))
+        buckets.forEach(items => {
+          items.sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+          let index = 0
+          items.forEach(p => {
+            if (selectedPhraseIds.has(p.编号)) orderMap.set(p.编号, index++)
+          })
+          items.forEach(p => {
+            if (!selectedPhraseIds.has(p.编号)) orderMap.set(p.编号, index++)
+          })
+        })
+        return prev.map(p => {
+          const nextOrder = orderMap.get(p.编号)
+          return nextOrder == null || nextOrder === p.排序 ? p : { ...p, 排序: nextOrder }
+        })
       })
     }
 
@@ -3772,16 +4724,26 @@ export default function App() {
     if (selectedGroupIds.size > 0) {
       setGroups(prev => {
         const orderMap = new Map()
-        const categoryIds = new Set(prev.map(group => group.所属分类编号))
-        categoryIds.forEach(categoryId => {
-          const items = prev.filter(group => group.所属分类编号 === categoryId).sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-          const ordered = [
-            ...items.filter(group => !selectedGroupIds.has(group.编号)),
-            ...items.filter(group => selectedGroupIds.has(group.编号))
-          ]
-          ordered.forEach((group, index) => orderMap.set(group.编号, index))
+        const buckets = new Map()
+        prev.forEach(group => {
+          const list = buckets.get(group.所属分类编号)
+          if (list) list.push(group)
+          else buckets.set(group.所属分类编号, [group])
         })
-        return prev.map(group => ({ ...group, 排序: orderMap.get(group.编号) ?? group.排序 }))
+        buckets.forEach(items => {
+          items.sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+          let index = 0
+          items.forEach(group => {
+            if (!selectedGroupIds.has(group.编号)) orderMap.set(group.编号, index++)
+          })
+          items.forEach(group => {
+            if (selectedGroupIds.has(group.编号)) orderMap.set(group.编号, index++)
+          })
+        })
+        return prev.map(group => {
+          const nextOrder = orderMap.get(group.编号)
+          return nextOrder == null || nextOrder === group.排序 ? group : { ...group, 排序: nextOrder }
+        })
       })
     }
 
@@ -3789,12 +4751,26 @@ export default function App() {
     if (selectedPhraseIds.size > 0) {
       setPhrases(prev => {
         const orderMap = new Map()
-        new Set(prev.map(p => p.所属分组编号)).forEach(groupId => {
-          const items = prev.filter(p => p.所属分组编号 === groupId).sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-          const ordered = [...items.filter(p => !selectedPhraseIds.has(p.编号)), ...items.filter(p => selectedPhraseIds.has(p.编号))]
-          ordered.forEach((p, index) => orderMap.set(p.编号, index))
+        const buckets = new Map()
+        prev.forEach(p => {
+          const list = buckets.get(p.所属分组编号)
+          if (list) list.push(p)
+          else buckets.set(p.所属分组编号, [p])
         })
-        return prev.map(p => ({ ...p, 排序: orderMap.get(p.编号) ?? p.排序 }))
+        buckets.forEach(items => {
+          items.sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+          let index = 0
+          items.forEach(p => {
+            if (!selectedPhraseIds.has(p.编号)) orderMap.set(p.编号, index++)
+          })
+          items.forEach(p => {
+            if (selectedPhraseIds.has(p.编号)) orderMap.set(p.编号, index++)
+          })
+        })
+        return prev.map(p => {
+          const nextOrder = orderMap.get(p.编号)
+          return nextOrder == null || nextOrder === p.排序 ? p : { ...p, 排序: nextOrder }
+        })
       })
     }
 
@@ -3807,67 +4783,101 @@ export default function App() {
 
   // 单个分组置顶
   const handleGroupMoveToTop = (groupId) => {
+    if (groupId === GUIDE_IDS.group) {
+      showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
+      return
+    }
+    const currentGroups = latestCollectionsRef.current.分组
+    const target = currentGroups.find(group => group.编号 === groupId)
+    if (!target) return
+    const sorted = currentGroups
+      .filter(group => group.所属分类编号 === target.所属分类编号)
+      .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    const idx = sorted.findIndex(group => group.编号 === groupId)
+    if (idx <= 0) return
     addToHistory()
-    setGroups(prev => {
-      const target = prev.find(group => group.编号 === groupId)
-      if (!target) return prev
-      const sorted = prev
-        .filter(group => group.所属分类编号 === target.所属分类编号)
-        .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-      const idx = sorted.findIndex(group => group.编号 === groupId)
-      if (idx <= 0) return prev
-      const item = sorted.splice(idx, 1)[0]
-      sorted.unshift(item)
-      const orderMap = new Map(sorted.map((group, i) => [group.编号, i]))
-      return prev.map(group => orderMap.has(group.编号) ? { ...group, 排序: orderMap.get(group.编号) } : group)
-    })
+    const [moved] = sorted.splice(idx, 1)
+    sorted.unshift(moved)
+    const orderMap = new Map(sorted.map((group, i) => [group.编号, i]))
+    setGroups(prev => prev.map(group => {
+      const nextOrder = orderMap.get(group.编号)
+      return nextOrder == null || nextOrder === group.排序 ? group : { ...group, 排序: nextOrder }
+    }))
     showSnackbar(t('snackbar.movedToTop'))
   }
 
   // 单个分组置底
   const handleGroupMoveToBottom = (groupId) => {
+    if (groupId === GUIDE_IDS.group) {
+      showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
+      return
+    }
+    const currentGroups = latestCollectionsRef.current.分组
+    const target = currentGroups.find(group => group.编号 === groupId)
+    if (!target) return
+    const sorted = currentGroups
+      .filter(group => group.所属分类编号 === target.所属分类编号)
+      .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    const idx = sorted.findIndex(group => group.编号 === groupId)
+    if (idx < 0 || idx === sorted.length - 1) return
     addToHistory()
-    setGroups(prev => {
-      const target = prev.find(group => group.编号 === groupId)
-      if (!target) return prev
-      const sorted = prev
-        .filter(group => group.所属分类编号 === target.所属分类编号)
-        .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-      const idx = sorted.findIndex(group => group.编号 === groupId)
-      if (idx < 0 || idx === sorted.length - 1) return prev
-      const item = sorted.splice(idx, 1)[0]
-      sorted.push(item)
-      const orderMap = new Map(sorted.map((group, i) => [group.编号, i]))
-      return prev.map(group => orderMap.has(group.编号) ? { ...group, 排序: orderMap.get(group.编号) } : group)
-    })
+    const [moved] = sorted.splice(idx, 1)
+    sorted.push(moved)
+    const orderMap = new Map(sorted.map((group, i) => [group.编号, i]))
+    setGroups(prev => prev.map(group => {
+      const nextOrder = orderMap.get(group.编号)
+      return nextOrder == null || nextOrder === group.排序 ? group : { ...group, 排序: nextOrder }
+    }))
     showSnackbar(t('snackbar.movedToBottom'))
   }
 
   // 单个常用语置顶
   const handlePhraseMoveToTop = (phraseId) => {
+    if (GUIDE_PHRASE_IDS.has(phraseId)) {
+      showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
+      return
+    }
+    const currentPhrases = latestCollectionsRef.current.常用语
+    const phrase = currentPhrases.find(p => p.编号 === phraseId)
+    if (!phrase) return
+    const sorted = currentPhrases
+      .filter(p => p.所属分组编号 === phrase.所属分组编号)
+      .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    const idx = sorted.findIndex(p => p.编号 === phraseId)
+    if (idx <= 0) return
     addToHistory()
-    setPhrases(prev => {
-      const phrase = prev.find(p => p.编号 === phraseId)
-      if (!phrase) return prev
-      const groupPhrases = prev.filter(p => p.所属分组编号 === phrase.所属分组编号).sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-      const idx = groupPhrases.findIndex(p => p.编号 === phraseId)
-      if (idx <= 0) return prev
-      const minOrder = Math.min(...groupPhrases.map(p => p.排序 || 0), 0)
-      return prev.map(p => p.编号 === phraseId ? { ...p, 排序: minOrder - 1 } : p)
-    })
+    const [moved] = sorted.splice(idx, 1)
+    sorted.unshift(moved)
+    const orderMap = new Map(sorted.map((p, i) => [p.编号, i]))
+    setPhrases(prev => prev.map(p => {
+      const nextOrder = orderMap.get(p.编号)
+      return nextOrder == null || nextOrder === p.排序 ? p : { ...p, 排序: nextOrder }
+    }))
     showSnackbar(t('snackbar.movedToTop'))
   }
 
   // 单个常用语置底
   const handlePhraseMoveToBottom = (phraseId) => {
+    if (GUIDE_PHRASE_IDS.has(phraseId)) {
+      showSnackbar(t('snackbar.guideDemoReadOnly'), 'info')
+      return
+    }
+    const currentPhrases = latestCollectionsRef.current.常用语
+    const phrase = currentPhrases.find(p => p.编号 === phraseId)
+    if (!phrase) return
+    const sorted = currentPhrases
+      .filter(p => p.所属分组编号 === phrase.所属分组编号)
+      .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+    const idx = sorted.findIndex(p => p.编号 === phraseId)
+    if (idx < 0 || idx === sorted.length - 1) return
     addToHistory()
-    setPhrases(prev => {
-      const phrase = prev.find(p => p.编号 === phraseId)
-      if (!phrase) return prev
-      const groupPhrases = prev.filter(p => p.所属分组编号 === phrase.所属分组编号)
-      const maxOrder = Math.max(...groupPhrases.map(p => p.排序 || 0), 0)
-      return prev.map(p => p.编号 === phraseId ? { ...p, 排序: maxOrder + 1 } : p)
-    })
+    const [moved] = sorted.splice(idx, 1)
+    sorted.push(moved)
+    const orderMap = new Map(sorted.map((p, i) => [p.编号, i]))
+    setPhrases(prev => prev.map(p => {
+      const nextOrder = orderMap.get(p.编号)
+      return nextOrder == null || nextOrder === p.排序 ? p : { ...p, 排序: nextOrder }
+    }))
     showSnackbar(t('snackbar.movedToBottom'))
   }
 
@@ -3979,14 +4989,13 @@ export default function App() {
       !group?.是否新建 && !group?.是否引导演示 && String(group?.名称 || '').trim() &&
       validCategoryIds.has(String(group.所属分类编号))
     ))
-    const validGroupIds = new Set(validGroups.map(group => String(group.编号)))
+    const groupNameById = new Map(validGroups.map(item => [String(item.编号), item.名称 || '']))
     const validPhrases = current.常用语.filter(phrase => (
       !phrase?.是否新建 && !phrase?.是否引导演示 && String(phrase?.标题 || '').trim() &&
-      String(phrase?.内容 || '').trim() && validGroupIds.has(String(phrase.所属分组编号))
+      String(phrase?.内容 || '').trim() && groupNameById.has(String(phrase.所属分组编号))
     ))
     validPhrases.forEach(phrase => {
-      const group = validGroups.find(item => String(item.编号) === String(phrase.所属分组编号))
-      const groupName = group?.名称 || ''
+      const groupName = groupNameById.get(String(phrase.所属分组编号)) || ''
       const content = phrase.内容
 
       lines.push(`${escapeCSVField(groupName)},${escapeCSVField(content)}`)
@@ -4111,14 +5120,28 @@ export default function App() {
         showSnackbar(t('ai.noChange'), 'info')
         return
       }
+      const previous = latestCollectionsRef.current
       addToHistory()
       setCategories(result.集合.分类)
       setGroups(result.集合.分组)
       setPhrases(result.集合.常用语)
-      const firstCategory = result.集合.分类[0]
-      const firstGroup = firstCategory && result.集合.分组.find(item => item.所属分类编号 === firstCategory.编号)
-      setSelectedCategoryId(firstCategory?.编号 ?? null)
-      setSelectedGroupId(firstGroup?.编号 ?? null)
+      const survivingGroupIds = new Set(result.集合.分组.map(item => item.编号))
+      const survivingPhraseIds = new Set(result.集合.常用语.map(item => item.编号))
+      const removedGroupIds = previous.分组.filter(item => !survivingGroupIds.has(item.编号)).map(item => item.编号)
+      const removedPhraseIds = previous.常用语.filter(item => !survivingPhraseIds.has(item.编号)).map(item => item.编号)
+      if (removedGroupIds.length > 0 || removedPhraseIds.length > 0) {
+        pruneDeletedEntities({ groupIds: removedGroupIds, phraseIds: removedPhraseIds })
+      }
+      const nextSelection = importStrategy === 'overwrite'
+        ? resolveLibrarySelection(result.集合.分类, result.集合.分组)
+        : resolveLibrarySelection(
+          result.集合.分类,
+          result.集合.分组,
+          latestSelectionRef.current.所属分类编号,
+          latestSelectionRef.current.所属分组编号
+        )
+      setSelectedCategoryId(nextSelection.categoryId)
+      setSelectedGroupId(nextSelection.groupId)
       setImportPreview(null)
       triggerConfetti()
       showSnackbar(t('snackbar.importApplied', {
@@ -4196,6 +5219,23 @@ export default function App() {
     })
   }, [categories.length])
 
+  const batchMoveTargetGroups = useMemo(() => {
+    const items = []
+    categories.forEach(category => {
+      if (category?.是否新建 || category?.是否引导演示) return
+      const children = [...(groupsByCategory.get(category.编号) || [])]
+        .filter(group => !group?.是否新建 && !group?.是否引导演示)
+        .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+      children.forEach(group => {
+        items.push({
+          编号: group.编号,
+          label: `${category.名称} / ${group.名称}`
+        })
+      })
+    })
+    return items
+  }, [categories, groupsByCategory])
+
   const filteredPhrases = useMemo(() => {
     // 直接使用当前选中的分组编号，避免延迟编号与界面显示不一致。
     const targetGroupId = selectedGroupId
@@ -4212,11 +5252,16 @@ export default function App() {
 
     return source
       .filter(p => {
-        const searchMatch = !activeSearchText || String(p.标题 || '').toLowerCase().includes(activeSearchLower) || String(p.内容 || '').toLowerCase().includes(activeSearchLower)
-
-        // 搜索模式下，忽略分组筛选，进行全局搜索
         if (activeSearchText) {
-          return searchMatch
+          if (!phrasesById.has(p.编号)) return false
+          if (String(p.标题 || '').toLowerCase().includes(activeSearchLower) ||
+            String(p.内容 || '').toLowerCase().includes(activeSearchLower)) {
+            return true
+          }
+          const group = groupsById.get(p.所属分组编号)
+          const category = group ? categoriesById.get(group.所属分类编号) : null
+          return String(group?.名称 || '').toLowerCase().includes(activeSearchLower) ||
+            String(category?.名称 || '').toLowerCase().includes(activeSearchLower)
         }
 
         // 非搜索模式下，执行常规分组筛选
@@ -4228,8 +5273,8 @@ export default function App() {
         // 必须同时满足分类逻辑（确保不显示跨分类数据）和当前选中分组逻辑
         return groupBelongsToSelectedCategory && groupMatch
       })
-      .sort((a, b) => sortPhrases(a, b, sortBy))
-  }, [phrases, phrasesByGroup, selectedGroupId, debouncedSearchText, sortBy, selectedCategoryId, groups, groupsByCategory])
+      .sort((a, b) => sortPhrases(a, b, sortBy, actualLocale))
+  }, [phrases, phrasesById, phrasesByGroup, selectedGroupId, debouncedSearchText, sortBy, actualLocale, selectedCategoryId, groups, groupsById, groupsByCategory, categoriesById])
 
   previewNavigationStateRef.current = { filteredPhrases, isPreviewMode, previewPhraseId }
 
@@ -4290,10 +5335,60 @@ export default function App() {
     const query = debouncedSearchText.trim().toLowerCase()
     if (!query) return []
     return phrases
-      .filter(p => String(p.标题 || '').toLowerCase().includes(query) || String(p.内容 || '').toLowerCase().includes(query))
+      .filter(p => {
+        if (!phrasesById.has(p.编号)) return false
+        if (String(p.标题 || '').toLowerCase().includes(query) ||
+          String(p.内容 || '').toLowerCase().includes(query)) {
+          return true
+        }
+        const group = groupsById.get(p.所属分组编号)
+        const category = group ? categoriesById.get(group.所属分类编号) : null
+        return String(group?.名称 || '').toLowerCase().includes(query) ||
+          String(category?.名称 || '').toLowerCase().includes(query)
+      })
       .sort((a, b) => (b.使用次数 || 0) - (a.使用次数 || 0))
       .slice(0, 10)
-  }, [phrases, debouncedSearchText])
+  }, [phrases, phrasesById, groupsById, categoriesById, debouncedSearchText])
+
+  useLayoutEffect(() => {
+    const targetId = pendingScrollPhraseIdRef.current
+    if (!targetId || debouncedSearchText.trim()) return undefined
+    const targetIndex = filteredPhrases.findIndex(item => String(item.编号) === String(targetId))
+    if (targetIndex < 0) {
+      pendingScrollPhraseIdRef.current = null
+      return undefined
+    }
+    if (targetIndex >= visibleCount) {
+      setVisibleCount(current => Math.max(current, Math.min(filteredPhrases.length, targetIndex + 20)))
+      return undefined
+    }
+    pendingScrollPhraseIdRef.current = null
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(`phrase-${targetId}`)
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        triggerFlip(targetId)
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [debouncedSearchText, filteredPhrases, visibleCount])
+
+  useEffect(() => {
+    if (!editPhrase && isFullscreenEdit) {
+      setIsFullscreenEdit(false)
+    }
+  }, [editPhrase, isFullscreenEdit])
+
+  useEffect(() => {
+    if (!isPreviewMode) return
+    if (previewPhraseId != null && phrasesById.has(previewPhraseId)) return
+    if (filteredPhrases.length > 0) {
+      setPreviewPhraseId(filteredPhrases[0].编号)
+    } else {
+      setIsPreviewMode(false)
+      setPreviewPhraseId(null)
+    }
+  }, [filteredPhrases, isPreviewMode, phrasesById, previewPhraseId])
 
   // 只有实际视图发生变化时才重置分段渲染窗口；排序或使用次数变化不应重启逐帧渲染循环。
   useEffect(() => {
@@ -4367,14 +5462,18 @@ export default function App() {
       isExitingRef.current = false
       return
     }
-    const original = phrasesById.get(editPhrase.编号)
-    if (original && !phraseEditFieldsEqual(original, editPhrase)) {
+    const original = latestCollectionsRef.current.常用语.find(item => item.编号 === editPhrase.编号) || phrasesById.get(editPhrase.编号)
+    if (isDraftPhraseDirty(original, editPhrase)) {
       setExitDialogOpen(true)
       // 保持退出标记为 true，等待用户在确认对话框中作出选择。
       return
     }
+    if (original?.是否新建) {
+      discardTransientPhraseIfUnsaved(original.编号)
+    }
     setEditPhrase(null)
     editPhraseRef.current = null
+    if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = null
     setSelectedPhraseId(null)
     pendingPhraseSelectionRef.current = null
     isExitingRef.current = false
@@ -4383,8 +5482,9 @@ export default function App() {
   const handleConfirmExit = (save) => {
     const nextPhraseId = pendingPhraseSelectionRef.current
     const pendingCreation = pendingPhraseCreationRef.current
+    const draftAtConfirm = editPhraseRef.current
     if (save) {
-      const result = handleSavePhrase(editPhraseRef.current, true)
+      const result = handleSavePhrase(draftAtConfirm, true)
       if (!result.ok) {
         // 校验或存储失败时保留草稿，让用户可以修正或重试，避免静默丢弃输入内容。
         setExitDialogOpen(false)
@@ -4393,10 +5493,13 @@ export default function App() {
         isExitingRef.current = false
         return
       }
+    } else if (draftAtConfirm?.编号) {
+      discardTransientPhraseIfUnsaved(draftAtConfirm.编号)
     }
     setExitDialogOpen(false)
     setEditPhrase(null)
     editPhraseRef.current = null
+    if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = null
     pendingPhraseSelectionRef.current = null
     pendingPhraseCreationRef.current = null
     isExitingRef.current = false
@@ -4962,8 +6065,8 @@ export default function App() {
   const normalizeOrdersForDrag = (type) => {
     if (type === 'category') {
       setCategories(prev => {
-        const sorted = [...prev].sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
-        let changed = sorted.length !== prev.length || sorted.some((item, index) => prev[index] !== item || item.排序 !== index)
+        const sorted = [...prev].sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
+        const changed = sorted.length !== prev.length || sorted.some((item, index) => prev[index] !== item || item.排序 !== index)
         if (!changed) return prev
         return sorted.map((item, index) => item.排序 === index ? item : { ...item, 排序: index })
       })
@@ -4973,11 +6076,15 @@ export default function App() {
     if (type === 'group') {
       setGroups(prev => {
         const orderMap = new Map()
-        const categoryIds = new Set(prev.map(item => item.所属分类编号))
-        categoryIds.forEach(categoryId => {
-          prev
-            .filter(item => item.所属分类编号 === categoryId)
-            .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
+        const buckets = new Map()
+        prev.forEach(item => {
+          const list = buckets.get(item.所属分类编号)
+          if (list) list.push(item)
+          else buckets.set(item.所属分类编号, [item])
+        })
+        buckets.forEach(items => {
+          items
+            .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
             .forEach((item, index) => orderMap.set(item.编号, index))
         })
         let changed = false
@@ -4996,11 +6103,15 @@ export default function App() {
 
     setPhrases(prev => {
       const orderMap = new Map()
-      const groupIds = new Set(prev.map(item => item.所属分组编号))
-      groupIds.forEach(groupId => {
-        prev
-          .filter(item => item.所属分组编号 === groupId)
-          .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))
+      const buckets = new Map()
+      prev.forEach(item => {
+        const list = buckets.get(item.所属分组编号)
+        if (list) list.push(item)
+        else buckets.set(item.所属分组编号, [item])
+      })
+      buckets.forEach(items => {
+        items
+          .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))
           .forEach((item, index) => orderMap.set(item.编号, index))
       })
       let changed = false
@@ -5287,38 +6398,62 @@ export default function App() {
     // 拖动常用语到分组
     if (dragType === 'phrase' && targetType === 'group') {
       const current = latestCollectionsRef.current
-      const phrase = current.常用语.find(item => String(item.编号) === String(dragId))
       const targetGroup = current.分组.find(item => String(item.编号) === String(targetId))
-      if (!targetGroup || !current.分类.some(category => String(category.编号) === String(targetGroup.所属分类编号))) return
-      if (!phrase || phrase.所属分组编号 === targetId) return
-      ensureDragHistory()
+      const targetCategory = targetGroup && current.分类.find(category => String(category.编号) === String(targetGroup.所属分类编号))
+      if (!targetGroup || !targetCategory || targetGroup.是否新建 || targetGroup.是否引导演示 || targetCategory.是否新建 || targetCategory.是否引导演示) return
+
+      const isBatch = batchMode && selectedPhraseIds.has(dragId)
+      const sourcePhrases = isBatch
+        ? current.常用语.filter(item => selectedPhraseIds.has(item.编号))
+        : [current.常用语.find(item => String(item.编号) === String(dragId))].filter(Boolean)
+      if (sourcePhrases.length === 0) return
 
       const now = Date.now()
       if (ctrlKey || e.ctrlKey || e.metaKey) {
         // Ctrl+拖动：克隆到新分组
-        if (phrase.是否新建 || phrase.是否引导演示 || targetGroup.是否新建 || targetGroup.是否引导演示) return
+        const copyablePhrases = sourcePhrases.filter(item => !item.是否新建 && !item.是否引导演示 && String(item.所属分组编号) !== String(targetId))
+        if (copyablePhrases.length === 0) return
+        ensureDragHistory()
         const targetPhrases = current.常用语.filter(item => String(item.所属分组编号) === String(targetId))
-        const maxOrder = Math.max(...targetPhrases.map(p => p.排序 || 0), -1)
-        const newPhrase = {
+        let maxOrder = Math.max(...targetPhrases.map(p => Number(p.排序) || 0), -1)
+        const clonedPhrases = copyablePhrases.map(p => ({
           编号: generateId(),
-          标题: phrase.标题,
-          内容: phrase.内容,
+          标题: p.标题,
+          内容: p.内容,
           所属分组编号: targetId,
-          排序: maxOrder + 1,
+          排序: ++maxOrder,
           创建时间: now,
           更新时间: now,
           使用次数: 0
-        }
-        setPhrases(prev => [...prev, newPhrase])
+        }))
+        setPhrases(prev => [...prev, ...clonedPhrases])
         showSnackbar(t('snackbar.clonedToGroup'))
       } else {
         // 普通拖动：移动到新分组
-        const targetPhrases = current.常用语.filter(item => String(item.所属分组编号) === String(targetId))
-        const maxOrder = Math.max(...targetPhrases.map(p => p.排序 || 0), -1)
+        const movableIds = new Set(sourcePhrases
+          .filter(item => !item.是否引导演示 && String(item.所属分组编号) !== String(targetId))
+          .map(item => item.编号))
+        if (movableIds.size === 0) return
+        ensureDragHistory()
+        const targetPhrases = current.常用语.filter(item => String(item.所属分组编号) === String(targetId) && !movableIds.has(item.编号))
+        let maxOrder = Math.max(...targetPhrases.map(p => Number(p.排序) || 0), -1)
         setPhrases(prev => prev.map(p =>
-          p.编号 === dragId ? { ...p, 所属分组编号: targetId, 排序: maxOrder + 1 } : p
+          movableIds.has(p.编号) ? { ...p, 所属分组编号: targetId, 排序: ++maxOrder } : p
         ))
-        showSnackbar(t('snackbar.movedToGroup'))
+        if (editPhraseRef.current && movableIds.has(editPhraseRef.current.编号)) {
+          const nextDraft = { ...editPhraseRef.current, 所属分组编号: targetId }
+          editPhraseRef.current = nextDraft
+          if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = nextDraft
+          setEditPhrase(nextDraft)
+        }
+        if (isBatch) {
+          setSelectedPhraseIds(new Set())
+          setSelectedGroupIds(new Set())
+          setBatchMode(false)
+          showSnackbar(t('snackbar.phrasesMoved', { count: movableIds.size }))
+        } else {
+          showSnackbar(t('snackbar.movedToGroup'))
+        }
       }
       // 重置拖拽状态，防止样式残留
       dragItem.current = null
@@ -5331,73 +6466,95 @@ export default function App() {
       const current = latestCollectionsRef.current
       const group = current.分组.find(item => String(item.编号) === String(dragId))
       const targetCategory = current.分类.find(item => String(item.编号) === String(targetId))
-      if (!group || !targetCategory || String(group.所属分类编号) === String(targetId)) return
-      ensureDragHistory()
+      if (!group || !targetCategory || targetCategory.是否新建 || targetCategory.是否引导演示 || String(group.所属分类编号) === String(targetId)) return
 
       if (ctrlKey || e.ctrlKey || e.metaKey) {
         // 复制分组及其下所有常用语
-        // 批量模式支持
         const isBatch = batchMode && selectedGroupIds.has(dragId)
         const groupsToProcess = isBatch
           ? current.分组.filter(item => selectedGroupIds.has(item.编号))
           : [group]
         const copyableGroups = groupsToProcess.filter(item => !item.是否新建 && !item.是否引导演示)
         if (copyableGroups.length === 0) return
+        ensureDragHistory()
 
         const newGroups = []
-        let allNewPhrases = []
-
-        // 找到目标分类现有分组中的最大排序值。
+        const allNewPhrases = []
+        const now = Date.now()
         const targetCategoryGroups = current.分组
           .filter(item => String(item.所属分类编号) === String(targetId))
-        let maxGroupOrder = Math.max(...targetCategoryGroups.map(group => group.排序 || 0), -1)
+        let maxGroupOrder = Math.max(...targetCategoryGroups.map(item => Number(item.排序) || 0), -1)
 
         copyableGroups.forEach(sourceGroup => {
           maxGroupOrder++
           const newGroupId = generateId()
+          const baseName = String(sourceGroup.名称 || '').trim() || t('defaults.groupName')
+          const uniqueName = getUniqueCollectionName([...targetCategoryGroups, ...newGroups], baseName)
           const newGroup = {
             编号: newGroupId,
-            名称: String(sourceGroup.名称 || '').trim() || t('defaults.groupName'),
+            名称: uniqueName,
             所属分类编号: targetId,
             排序: maxGroupOrder,
-            创建时间: Date.now()
+            创建时间: now
           }
           newGroups.push(newGroup)
 
-          // 复制该分组下的所有常用语
           const sourcePhrases = current.常用语
             .filter(item => String(item.所属分组编号) === String(sourceGroup.编号) && !item.是否新建 && !item.是否引导演示)
-          const newPhrases = sourcePhrases.map(p => ({
-            编号: generateId(),
-            标题: p.标题,
-            内容: p.内容,
-            所属分组编号: newGroupId,
-            排序: p.排序,
-            使用次数: 0,
-            创建时间: Date.now(),
-            更新时间: Date.now()
-          }))
-          allNewPhrases = [...allNewPhrases, ...newPhrases]
+          sourcePhrases.forEach(p => {
+            allNewPhrases.push({
+              编号: generateId(),
+              标题: p.标题,
+              内容: p.内容,
+              所属分组编号: newGroupId,
+              排序: p.排序,
+              使用次数: 0,
+              创建时间: now,
+              更新时间: now
+            })
+          })
         })
 
         setGroups(prev => [...prev, ...newGroups])
-        setPhrases(prev => [...prev, ...allNewPhrases])
+        if (allNewPhrases.length > 0) setPhrases(prev => [...prev, ...allNewPhrases])
         showSnackbar(copyableGroups.length > 1 ? t('snackbar.groupsCopiedToCategory', { count: copyableGroups.length }) : t('snackbar.groupCopiedToCategory'))
       } else {
         // 移动
-        // 批量模式支持
         const isBatch = batchMode && selectedGroupIds.has(dragId)
-        const groupIdsToMove = isBatch ? Array.from(selectedGroupIds) : [dragId]
-
-        setGroups(prev => prev.map(group =>
-          groupIdsToMove.includes(group.编号) ? { ...group, 所属分类编号: targetId } : group
+        const candidateGroups = isBatch
+          ? current.分组.filter(item => selectedGroupIds.has(item.编号))
+          : [group]
+        const movableGroups = candidateGroups.filter(item => (
+          !item.是否新建 && !item.是否引导演示 && String(item.所属分类编号) !== String(targetId)
         ))
+        if (movableGroups.length === 0) return
+        ensureDragHistory()
 
-        // 如果当前选中分组被移动了，切换选中分类
-        if (groupIdsToMove.includes(selectedGroupId)) {
+        const movableGroupIdSet = new Set(movableGroups.map(item => item.编号))
+        const stationaryGroupsInTarget = current.分组.filter(item => (
+          String(item.所属分类编号) === String(targetId) && !movableGroupIdSet.has(item.编号)
+        ))
+        const occupiedGroups = [...stationaryGroupsInTarget]
+        let nextOrder = Math.max(...stationaryGroupsInTarget.map(item => Number(item.排序) || 0), -1) + 1
+        const movedById = new Map()
+        movableGroups.forEach(sourceGroup => {
+          const uniqueName = getUniqueCollectionName(occupiedGroups, String(sourceGroup.名称 || '').trim() || t('defaults.groupName'))
+          const updatedGroup = { ...sourceGroup, 名称: uniqueName, 所属分类编号: targetId, 排序: nextOrder++ }
+          movedById.set(sourceGroup.编号, updatedGroup)
+          occupiedGroups.push(updatedGroup)
+        })
+
+        setGroups(prev => prev.map(item => movedById.get(item.编号) || item))
+
+        if (selectedGroupId && movableGroupIdSet.has(selectedGroupId)) {
           setSelectedCategoryId(targetId)
         }
-        showSnackbar(groupIdsToMove.length > 1 ? t('snackbar.groupsMovedToCategory', { count: groupIdsToMove.length }) : t('snackbar.groupMovedToCategory'))
+        if (isBatch) {
+          setSelectedPhraseIds(new Set())
+          setSelectedGroupIds(new Set())
+          setBatchMode(false)
+        }
+        showSnackbar(movableGroups.length > 1 ? t('snackbar.groupsMovedToCategory', { count: movableGroups.length }) : t('snackbar.groupMovedToCategory'))
       }
     }
 
@@ -5405,12 +6562,12 @@ export default function App() {
     if (dragType === 'phrase' && targetType === 'category') {
       const current = latestCollectionsRef.current
       const targetCategory = current.分类.find(item => String(item.编号) === String(targetId))
-      if (!targetCategory) return
+      if (!targetCategory || targetCategory.是否新建 || targetCategory.是否引导演示) return
       const isBatch = batchMode && selectedPhraseIds.has(dragId)
       const phrasesToProcess = isBatch
         ? current.常用语.filter(phrase => selectedPhraseIds.has(phrase.编号))
         : [current.常用语.find(phrase => String(phrase.编号) === String(dragId))]
-      const validPhrases = phrasesToProcess.filter(Boolean)
+      const validPhrases = phrasesToProcess.filter(phrase => phrase && !phrase.是否引导演示)
       if (validPhrases.length === 0) return
       const isCopy = ctrlKey || e.ctrlKey || e.metaKey
       const existingTargetGroup = current.分组
@@ -5424,11 +6581,11 @@ export default function App() {
 
         // 如果目标分类还没有“未分组”，则先创建该分组。
       if (!targetGroup) {
-        const newGroupId = 'group-uncategorized-' + Date.now()
+        const newGroupId = `group-uncategorized-${generateId()}`
         // 找到该分类现有分组中的最大排序值。
         const siblings = current.分组
           .filter(item => String(item.所属分类编号) === String(targetId))
-        const maxOrder = Math.max(...siblings.map(group => group.排序 || 0), -1)
+        const maxOrder = Math.max(...siblings.map(group => Number(group.排序) || 0), -1)
 
         targetGroup = {
           编号: newGroupId,
@@ -5445,11 +6602,12 @@ export default function App() {
       // 批量模式支持
       if (isCopy) {
         // 复制
-        const copyablePhrases = copyableSources.filter(phrase => !targetGroup.是否新建 && !targetGroup.是否引导演示)
+        const copyablePhrases = copyableSources.filter(() => !targetGroup.是否新建 && !targetGroup.是否引导演示)
         if (copyablePhrases.length === 0) return
         const targetPhrases = current.常用语
           .filter(phrase => String(phrase.所属分组编号) === String(targetGroup.编号))
-        let maxOrder = Math.max(...targetPhrases.map(p => p.排序 || 0), -1)
+        let maxOrder = Math.max(...targetPhrases.map(p => Number(p.排序) || 0), -1)
+        const now = Date.now()
 
         const newPhrases = copyablePhrases.map(p => {
           maxOrder++
@@ -5459,8 +6617,8 @@ export default function App() {
             内容: p.内容,
             所属分组编号: targetGroup.编号,
             排序: maxOrder,
-            创建时间: Date.now(),
-            更新时间: Date.now(),
+            创建时间: now,
+            更新时间: now,
             使用次数: 0
           }
         })
@@ -5469,18 +6627,29 @@ export default function App() {
         showSnackbar(copyablePhrases.length > 1 ? t('snackbar.phrasesCopiedToUncategorized', { count: copyablePhrases.length }) : t('snackbar.copiedToUncategorized'))
       } else {
         // 移动
-        const phraseIdsToMove = validPhrases.map(p => p.编号)
+        const phraseIdSetToMove = new Set(validPhrases.map(p => p.编号))
         const targetPhrases = current.常用语
-          .filter(phrase => String(phrase.所属分组编号) === String(targetGroup.编号))
-        let maxOrder = Math.max(...targetPhrases.map(p => p.排序 || 0), -1)
+          .filter(phrase => String(phrase.所属分组编号) === String(targetGroup.编号) && !phraseIdSetToMove.has(phrase.编号))
+        let maxOrder = Math.max(...targetPhrases.map(p => Number(p.排序) || 0), -1)
 
         setPhrases(prev => prev.map(p => {
-          if (phraseIdsToMove.includes(p.编号)) {
+          if (phraseIdSetToMove.has(p.编号)) {
             maxOrder++
             return { ...p, 所属分组编号: targetGroup.编号, 排序: maxOrder }
           }
           return p
         }))
+        if (editPhraseRef.current && phraseIdSetToMove.has(editPhraseRef.current.编号)) {
+          const nextDraft = { ...editPhraseRef.current, 所属分组编号: targetGroup.编号 }
+          editPhraseRef.current = nextDraft
+          if (latestHistoryUiRef.current) latestHistoryUiRef.current.editPhrase = nextDraft
+          setEditPhrase(nextDraft)
+        }
+        if (isBatch) {
+          setSelectedPhraseIds(new Set())
+          setSelectedGroupIds(new Set())
+          setBatchMode(false)
+        }
         showSnackbar(validPhrases.length > 1 ? t('snackbar.phrasesMovedToUncategorized', { count: validPhrases.length }) : t('snackbar.movedToUncategorized'))
 
         // 移动后自动跳转过去
@@ -5502,188 +6671,185 @@ export default function App() {
     return tag === 'INPUT' || tag === 'TEXTAREA' || active?.isContentEditable
   }
 
-  useEffect(() => {
-    const handleGlobalKeyDown = (e) => {
-      const key = e.key.toLowerCase()
-      const target = e.target
-      const isTextEditing = target?.isContentEditable || Boolean(target?.closest?.('input, textarea, [contenteditable="true"]'))
-      const modalOpen = exitDialogOpen || helpOpen || settingsOpen || aiDialogOpen || Boolean(importPreview) || Boolean(aiImportSource) || Boolean(createCollectionDialog)
-      if (modalOpen) return
+  globalKeyDownRef.current = (e) => {
+    const key = e.key.toLowerCase()
+    const target = e.target
+    const isTextEditing = target?.isContentEditable || Boolean(target?.closest?.('input, textarea, [contenteditable="true"]'))
+    const modalOpen = exitDialogOpen || helpOpen || settingsOpen || aiDialogOpen || Boolean(importPreview) || Boolean(aiImportSource) || Boolean(createCollectionDialog)
+    if (modalOpen) return
 
-      const previewState = previewNavigationStateRef.current
-      const previewOpen = Boolean(previewState?.isPreviewMode)
-      const hasModifier = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
-      const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar'
-      if (!isTextEditing && isSpaceKey && !hasModifier && !e.repeat) {
-        if (!previewOpen && (hoverPhraseIdRef.current == null || dragSessionActiveRef.current)) return
-        e.preventDefault()
-        previewKeyboardNavigationRef.current = false
-        setIsPreviewMode(!previewOpen)
-        setPreviewPhraseId(previewOpen ? null : hoverPhraseIdRef.current)
-        return
-      }
-      if (!isTextEditing && previewOpen && !hasModifier && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault()
-        const currentPhrases = previewState.filteredPhrases
-        if (currentPhrases.length === 0) return
-        previewKeyboardNavigationRef.current = true
-        const currentId = previewState.previewPhraseId ?? hoverPhraseIdRef.current
-        const currentIndex = currentPhrases.findIndex(phrase => String(phrase.编号) === String(currentId))
-        const nextIndex = currentIndex < 0
-          ? (e.key === 'ArrowUp' ? currentPhrases.length - 1 : 0)
-          : e.key === 'ArrowUp'
-            ? Math.max(0, currentIndex - 1)
-            : Math.min(currentPhrases.length - 1, currentIndex + 1)
-        const nextPhrase = currentPhrases[nextIndex]
-        if (nextPhrase && nextPhrase.编号 !== previewState.previewPhraseId) setPreviewPhraseId(nextPhrase.编号)
-        return
-      }
+    const previewState = previewNavigationStateRef.current
+    const previewOpen = Boolean(previewState?.isPreviewMode)
+    const hasModifier = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
+    const isSpaceKey = e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar'
+    if (!isTextEditing && isSpaceKey && !hasModifier && !e.repeat) {
+      if (!previewOpen && (hoverPhraseIdRef.current == null || dragSessionActiveRef.current)) return
+      e.preventDefault()
+      previewKeyboardNavigationRef.current = false
+      setIsPreviewMode(!previewOpen)
+      setPreviewPhraseId(previewOpen ? null : hoverPhraseIdRef.current)
+      return
+    }
+    if (!isTextEditing && previewOpen && !hasModifier && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      const currentPhrases = previewState.filteredPhrases
+      if (currentPhrases.length === 0) return
+      previewKeyboardNavigationRef.current = true
+      const currentId = previewState.previewPhraseId ?? hoverPhraseIdRef.current
+      const currentIndex = currentPhrases.findIndex(phrase => String(phrase.编号) === String(currentId))
+      const nextIndex = currentIndex < 0
+        ? (e.key === 'ArrowUp' ? currentPhrases.length - 1 : 0)
+        : e.key === 'ArrowUp'
+          ? Math.max(0, currentIndex - 1)
+          : Math.min(currentPhrases.length - 1, currentIndex + 1)
+      const nextPhrase = currentPhrases[nextIndex]
+      if (nextPhrase && nextPhrase.编号 !== previewState.previewPhraseId) setPreviewPhraseId(nextPhrase.编号)
+      return
+    }
 
-      const wantsUndo = (e.ctrlKey || e.metaKey) && key === 'z' && !e.shiftKey
-      const wantsRedo = (e.ctrlKey || e.metaKey) && ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey))
-      if (wantsUndo || wantsRedo) {
-        if (isTextEditing) return
+    const wantsUndo = (e.ctrlKey || e.metaKey) && key === 'z' && !e.shiftKey
+    const wantsRedo = (e.ctrlKey || e.metaKey) && ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey))
+    if (wantsUndo || wantsRedo) {
+      if (isTextEditing) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (latestGuideStepRef.current < 0) {
+        if (wantsRedo) handleRedo()
+        else handleUndo()
+      }
+      return
+    }
+
+    if ((e.ctrlKey || e.metaKey) && key === 'n') {
+      e.preventDefault()
+      if (e.shiftKey) createCategoryRef.current?.()
+      else createPhraseRef.current?.()
+      return
+    }
+    if ((e.ctrlKey || e.metaKey) && key === 's') {
+      e.preventDefault()
+      handleSavePhrase(undefined, true)
+      return
+    }
+    if ((e.ctrlKey || e.metaKey) && key === 'f') {
+      e.preventDefault()
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+      return
+    }
+
+    // Ctrl+A 只有在批量模式或明确聚焦的列表中才接管全选行为。
+    if ((e.ctrlKey || e.metaKey) && key === 'a') {
+      const active = document.activeElement
+      const selectionScope = active?.closest?.('[data-selection-scope]')?.dataset.selectionScope
+      if (!isTextEditing && (batchMode || selectionScope)) {
         e.preventDefault()
-        e.stopPropagation()
-        if (latestGuideStepRef.current < 0) {
-          if (wantsRedo) handleRedo()
-          else handleUndo()
+        if (!batchMode) setBatchMode(true)
+        if (selectionScope === 'phrases') {
+          setSelectedPhraseIds(new Set(filteredPhrases.filter(item => !item.是否引导演示).map(item => item.编号)))
+        } else if (selectionScope === 'groups') {
+          setSelectedGroupIds(new Set(filteredGroups.filter(item => !item.是否引导演示).map(item => item.编号)))
+        } else {
+          handleSelectAll()
         }
         return
       }
+    }
 
-      if ((e.ctrlKey || e.metaKey) && key === 'n') {
-        e.preventDefault()
-        if (e.shiftKey) createCategoryRef.current?.()
-        else createPhraseRef.current?.()
-        return
-      }
-      if ((e.ctrlKey || e.metaKey) && key === 's') {
-        e.preventDefault()
-        handleSavePhrase(undefined, true)
-        return
-      }
-      if ((e.ctrlKey || e.metaKey) && key === 'f') {
-        e.preventDefault()
-        searchInputRef.current?.focus()
-        searchInputRef.current?.select()
-        return
-      }
-
-      // Ctrl+A 只有在批量模式或明确聚焦的列表中才接管全选行为。
-      if ((e.ctrlKey || e.metaKey) && key === 'a') {
-        const active = document.activeElement
-        const selectionScope = active?.closest?.('[data-selection-scope]')?.dataset.selectionScope
-        if (!isTextEditing && (batchMode || selectionScope)) {
-          e.preventDefault()
-          if (!batchMode) setBatchMode(true)
-          if (selectionScope === 'phrases') {
-            setSelectedPhraseIds(new Set(filteredPhrases.filter(item => !item.是否引导演示).map(item => item.编号)))
-          } else if (selectionScope === 'groups') {
-            setSelectedGroupIds(new Set(filteredGroups.filter(item => !item.是否引导演示).map(item => item.编号)))
-          } else {
-            handleSelectAll()
-          }
-          return
-        }
-      }
-
-      // 悬停快捷键（F2、Delete、Ctrl+C、Ctrl+D）。
-      if (!batchMode && !isAnyInputFocused()) { // 批量模式下 Delete 只执行批量删除
-        const tag = document.activeElement.tagName
-        const isInput = tag === 'INPUT' || tag === 'TEXTAREA'
-        if (!isInput) {
-          // 处理分类悬停
-          if (hoverCategoryId && !inlineEditCategoryId && !categoryContextMenu) {
-            if (e.key === 'F2') {
-              e.preventDefault()
-              const category = categoriesById.get(hoverCategoryId)
-              if (category) handleEditCategory(category)
-            } else if (e.key === 'Delete') {
-              e.preventDefault()
-              const category = categoriesById.get(hoverCategoryId)
-              if (category) handleDeleteCategory(category.编号)
-            }
-          }
-          // 处理分组悬停
-          if (hoverGroupId && !inlineEditGroupId) {
-            if (e.key === 'F2') {
-              e.preventDefault()
-              const group = groupsById.get(hoverGroupId)
-              if (group) handleEditGroup(group)
-            } else if (e.key === 'Delete') {
-              e.preventDefault()
-              const group = groupsById.get(hoverGroupId)
-              if (group) handleDeleteGroup(group.编号)
-            }
-          }
-          // 处理常用语悬停
-          if (hoverPhraseId) {
-            if (e.key === 'F2') {
-              e.preventDefault()
-              requestPhraseSelection(hoverPhraseId)
-            } else if (e.key === 'Delete') {
-              e.preventDefault()
-              handleDeletePhrase(hoverPhraseId)
-            } else if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
-              e.preventDefault()
-              const p = phrasesById.get(hoverPhraseId)
-              if (p) handleCopyPhrase(p)
-            } else if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D')) {
-              e.preventDefault()
-              const p = phrasesById.get(hoverPhraseId)
-              if (p) handleClonePhrase(p)
-            }
+    // 悬停快捷键（F2、Delete、Ctrl+C、Ctrl+D）。
+    if (!batchMode && !isAnyInputFocused()) { // 批量模式下 Delete 只执行批量删除
+      const tag = document.activeElement?.tagName
+      const isInput = tag === 'INPUT' || tag === 'TEXTAREA'
+      if (!isInput) {
+        const hoveredCategoryId = hoverCategoryIdRef.current
+        const hoveredGroupId = hoverGroupIdRef.current
+        const hoveredPhraseId = hoverPhraseIdRef.current
+        // 处理分类悬停
+        if (hoveredCategoryId && !inlineEditCategoryId && !categoryContextMenu) {
+          if (e.key === 'F2') {
+            e.preventDefault()
+            const category = categoriesById.get(hoveredCategoryId)
+            if (category) handleEditCategory(category)
+          } else if (e.key === 'Delete') {
+            e.preventDefault()
+            const category = categoriesById.get(hoveredCategoryId)
+            if (category) handleDeleteCategory(category.编号)
           }
         }
-      }
-
-      // 批量模式：Delete 删除选中项
-      if (batchMode && e.key === 'Delete' && !isAnyInputFocused()) {
-        if (selectedPhraseIds.size > 0 || selectedGroupIds.size > 0) {
-          e.preventDefault()
-          handleBatchDelete()
+        // 处理分组悬停
+        if (hoveredGroupId && !inlineEditGroupId) {
+          if (e.key === 'F2') {
+            e.preventDefault()
+            const group = groupsById.get(hoveredGroupId)
+            if (group) handleEditGroup(group)
+          } else if (e.key === 'Delete') {
+            e.preventDefault()
+            const group = groupsById.get(hoveredGroupId)
+            if (group) handleDeleteGroup(group.编号)
+          }
         }
-      }
-
-      // F11 全屏编辑切换
-      if (e.key === 'F11' && editPhrase) {
-        e.preventDefault()
-        setIsFullscreenEdit(prev => !prev)
-      }
-
-      // 可编辑控件（例如内联编辑器）自行处理 Escape，避免全局快捷键抢先响应。
-      if (e.key === 'Escape' && !isTextEditing) {
-        if (isFullscreenEdit) {
-          e.preventDefault()
-          e.stopPropagation()
-          setIsFullscreenEdit(false)
-          return
-        } else if (editPhrase) {
-          e.preventDefault()
-          e.stopPropagation()
-          handleExitEdit()
-        } else if (batchMode) {
-          e.preventDefault()
-          setBatchMode(false)
-          setSelectedPhraseIds(new Set())
-          setSelectedGroupIds(new Set())
-          setLastSelectedPhraseId(null)
-          setLastSelectedGroupId(null)
+        // 处理常用语悬停
+        if (hoveredPhraseId) {
+          if (e.key === 'F2') {
+            e.preventDefault()
+            requestPhraseSelection(hoveredPhraseId)
+          } else if (e.key === 'Delete') {
+            e.preventDefault()
+            handleDeletePhrase(hoveredPhraseId)
+          } else if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
+            e.preventDefault()
+            const p = phrasesById.get(hoveredPhraseId)
+            if (p) handleCopyPhrase(p)
+          } else if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D')) {
+            e.preventDefault()
+            const p = phrasesById.get(hoveredPhraseId)
+            if (p) handleClonePhrase(p)
+          }
         }
       }
     }
 
+    // 批量模式：Delete 删除选中项
+    if (batchMode && e.key === 'Delete' && !isAnyInputFocused()) {
+      if (selectedPhraseIds.size > 0 || selectedGroupIds.size > 0) {
+        e.preventDefault()
+        handleBatchDelete()
+      }
+    }
+
+    // F11 全屏编辑切换
+    if (e.key === 'F11' && editPhrase) {
+      e.preventDefault()
+      setIsFullscreenEdit(prev => !prev)
+    }
+
+    // 可编辑控件（例如内联编辑器）自行处理 Escape，避免全局快捷键抢先响应。
+    if (e.key === 'Escape' && !isTextEditing) {
+      if (isFullscreenEdit) {
+        e.preventDefault()
+        e.stopPropagation()
+        setIsFullscreenEdit(false)
+        return
+      } else if (editPhrase) {
+        e.preventDefault()
+        e.stopPropagation()
+        handleExitEdit()
+      } else if (batchMode) {
+        e.preventDefault()
+        setBatchMode(false)
+        setSelectedPhraseIds(new Set())
+        setSelectedGroupIds(new Set())
+        setLastSelectedPhraseId(null)
+        setLastSelectedGroupId(null)
+      }
+    }
+  }
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (event) => globalKeyDownRef.current?.(event)
     window.addEventListener('keydown', handleGlobalKeyDown, true)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown, true)
-  }, [
-    batchMode, exitDialogOpen, helpOpen, settingsOpen, aiDialogOpen, importPreview, aiImportSource, createCollectionDialog,
-    hoverCategoryId, hoverGroupId, hoverPhraseId,
-    inlineEditCategoryId, inlineEditGroupId,
-    categoriesById, groupsById, phrasesById, filteredGroups, filteredPhrases, categoryContextMenu,
-    editPhrase, isFullscreenEdit, handleClonePhrase, handleDeletePhrase, handleCopyPhrase, handleExitEdit,
-    requestPhraseSelection, handleSelectAll, handleSavePhrase, handleUndo, handleRedo
-  ])
+  }, [])
 
   // 记录打开设置时的初始状态，用于关闭时对比
   const settingsStartRef = useRef(null)
@@ -5732,6 +6898,123 @@ export default function App() {
     if (e.target === e.currentTarget && editPhrase) {
       handleSavePhrase()
     }
+  }
+
+  listItemActionsRef.current = {
+    handlePointerDragStart,
+    handleDragStart,
+    handleDragEnter,
+    handleDragEnd,
+    handleDragOver,
+    handleDrop,
+    handleGroupContextMenu,
+    handlePhraseContextMenu,
+    schedulePointerVisual,
+    resetPointerVisual,
+    setHoverGroupIdRef: (id) => { hoverGroupIdRef.current = id },
+    clearHoverGroupIdRef: (id) => { if (hoverGroupIdRef.current === id) hoverGroupIdRef.current = null },
+    setHoverCategoryIdRef: (id) => { hoverCategoryIdRef.current = id },
+    clearHoverCategoryIdRef: (id) => { if (hoverCategoryIdRef.current === id) hoverCategoryIdRef.current = null },
+    setFocusGroupId,
+    setFocusCategoryId,
+    onGroupF2: (group) => { if (!inlineEditGroupId) handleEditGroup(group) },
+    onGroupClick: (e, group) => {
+      if (batchMode) {
+        toggleGroupSelection(e, group.编号)
+      } else {
+        setSelectedCategoryId(group.所属分类编号)
+        setSelectedGroupId(group.编号)
+      }
+    },
+    openGroupMenu: (anchorEl, groupId) => {
+      setGroupMenuAnchor(anchorEl)
+      setMenuGroupId(groupId)
+    },
+    toggleGroupSelection,
+    onInlineGroupNameChange: (groupId, value) => {
+      inlineGroupDraftRef.current = {
+        编号: inlineGroupDraftRef.current.编号 || groupId,
+        名称: value
+      }
+      setInlineEditGroupName(value)
+      duplicateWarningShownRef.current = false
+    },
+    handleSaveInlineGroup,
+    handleCancelInlineGroup,
+    onCardPreviewWheel: (e) => {
+      if (isPreviewMode && previewPhraseId != null && previewScrollRef.current) {
+        previewScrollRef.current.scrollTop += e.deltaY * 0.5
+        e.stopPropagation()
+      }
+    },
+    onPhraseMouseEnter: (id) => {
+      hoverPhraseIdRef.current = id
+      setHoverPhraseId(id)
+      if (isPreviewMode && !previewKeyboardNavigationRef.current) {
+        setPreviewPhraseId(id)
+      }
+    },
+    onPhrasePreviewMouseMove: (e, id) => {
+      if (!previewKeyboardNavigationRef.current) return false
+      const movementX = Number.isFinite(e.movementX) ? e.movementX : 0
+      const movementY = Number.isFinite(e.movementY) ? e.movementY : 0
+      if (movementX === 0 && movementY === 0) return true
+      previewKeyboardNavigationRef.current = false
+      setPreviewPhraseId(id)
+      return true
+    },
+    onPhraseMouseLeave: () => {
+      hoverPhraseIdRef.current = null
+      setHoverPhraseId(null)
+    },
+    togglePhraseSelection,
+    triggerFlip,
+    handleCopyPhrase,
+    handleEditPhraseClick,
+    handleClonePhrase,
+    handleDeletePhrase,
+    openCategoryContextMenu: (e, category) => {
+      setCategoryContextMenu({
+        mouseX: e.clientX + 2,
+        mouseY: e.clientY - 6,
+        category
+      })
+    },
+    onCategoryDrop: (e, categoryId) => {
+      if (batchMode && (selectedGroupIds.size > 0 || selectedPhraseIds.size > 0)) {
+        e.preventDefault()
+        e.stopPropagation()
+        handleBatchDragToCategory(categoryId)
+        return
+      }
+      handleDrop(e, 'category', categoryId)
+    },
+    onCategoryF2: (category) => {
+      if (!inlineEditCategoryId) handleEditCategory(category)
+    },
+    onCategoryClick: (categoryId) => {
+      const firstChild = [...(groupsByCategory.get(categoryId) || [])]
+        .filter(group => !group.是否新建)
+        .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))[0]
+      setSelectedCategoryId(categoryId)
+      setSelectedGroupId(firstChild?.编号 || null)
+      setSelectedPhraseIds(new Set())
+      setSelectedGroupIds(new Set())
+    },
+    openCategoryMenu: (anchorEl, categoryId) => {
+      setCategoryMenuAnchor(anchorEl)
+      setMenuCategoryId(categoryId)
+    },
+    onInlineCategoryNameChange: (categoryId, value) => {
+      inlineCategoryDraftRef.current = {
+        编号: inlineCategoryDraftRef.current.编号 || categoryId,
+        名称: value
+      }
+      setInlineEditCategoryName(value)
+      duplicateWarningShownRef.current = false
+    },
+    handleSaveInlineCategory,
+    handleCancelInlineCategory
   }
 
   // 数据未准备好时只显示加载遮罩和主题 Provider，确保 CSS 变量仍能正常注入。
@@ -5819,202 +7102,29 @@ export default function App() {
               const lifecycleKey = cardAnimationKey('group', group.编号)
               const isEntering = enteringCardKeys.has(lifecycleKey)
               const isExiting = exitingCardKeys.has(lifecycleKey)
+              const isDragging = draggingPhraseId === group.编号
               return (
-                <ListItem
+                <GroupListItem
                   key={group.编号}
-                  disablePadding
-                  data-drag-type="group"
-                  data-drag-id={group.编号}
-                  draggable={false}
-                  onPointerDown={e => !isEditing && !isExiting && handlePointerDragStart(e, 'group', group.编号)}
-                  onDragStart={e => !isEditing && handleDragStart(e, 'group', group.编号)}
-                  onDragEnter={e => !isEditing && handleDragEnter(e)}
-                  onDragEnd={handleDragEnd}
-                  onDragOver={handleDragOver}
-                  onDrop={e => !isEditing && handleDrop(e, 'group', group.编号)}
-                  onContextMenu={e => !isEditing && handleGroupContextMenu(e, group)}
-                  onMouseEnter={() => setHoverGroupId(group.编号)}
-                  onMouseLeave={() => setHoverGroupId(null)}
-                  onFocusCapture={() => setFocusGroupId(group.编号)}
-                  onBlurCapture={e => {
-                    if (!e.currentTarget.contains(e.relatedTarget)) setFocusGroupId(null)
-                  }}
-                  sx={{
-                    mb: 0.5,
-                    borderRadius: '8px', // 圆角
-                    contentVisibility: isDragSessionActive || isEntering || isExiting ? 'visible' : 'auto',
-                    containIntrinsicSize: '0 36px',
-                    border: draggingPhraseId === group.编号
-                      ? (index !== dragItem.current?.initialIndex
-                        ? (isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66')
-                        : (isDark ? '2px dashed rgba(255,255,255,0.2)' : '2px dashed rgba(0,0,0,0.2)'))
-                      : '2px solid transparent',
-                    opacity: draggingPhraseId === group.编号 ? 0.8 : 1,
-                    ...getCardLifecycleStyles({
-                      animationName: 'phraseManagerGroupCard',
-                      isEntering,
-                      isExiting,
-                      maxHeight: 64,
-                      marginBottom: '4px'
-                    })
-                  }}
-                >
-                  <ListItemButton
-                    selected={batchMode ? selectedGroupIds.has(group.编号) : selectedGroupId === group.编号}
-                    disableRipple={draggingPhraseId === group.编号} // 拖拽时禁用波纹
-                    onKeyDown={(e) => {
-                      if (e.key === 'F2') {
-                        e.preventDefault()
-                        if (!inlineEditGroupId) {
-                          handleEditGroup(group)
-                        }
-                      }
-                    }}
-                    onClick={(e) => {
-                      if (batchMode) {
-                        toggleGroupSelection(e, group.编号)
-                      } else {
-                        setSelectedCategoryId(group.所属分类编号)
-                        setSelectedGroupId(group.编号)
-                      }
-                    }}
-                    onMouseMove={(e) => {
-                      if (draggingPhraseId === group.编号) return // 拖拽时禁用光标跟随
-                      schedulePointerVisual(e, 'highlight')
-                    }}
-                    onMouseLeave={(e) => {
-                      resetPointerVisual(e, 'highlight')
-                    }}
-                    sx={{
-                      py: 0.25,
-                      px: 1,
-                      pr: 3.5, // 只有按钮宽度
-                      borderRadius: '8px',
-                      position: 'relative',
-                      overflow: 'hidden',
-                      // 高光层
-                      '&::before': {
-                        content: '""',
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        background: `radial-gradient(circle at var(--x, 50%) var(--y, 50%), ${isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(67, 52, 27, 0.05)'}, transparent 60%)`,
-                        opacity: 0,
-                        transition: 'opacity 0.2s',
-                        pointerEvents: 'none',
-                      },
-                      '&:hover::before': {
-                        opacity: draggingPhraseId === group.编号 ? 0 : 1, // 拖拽时禁用高光
-                      },
-                      transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                      '&:hover:not(.Mui-disabled)': {
-                        bgcolor: draggingPhraseId === group.编号 ? 'transparent' : 'rgba(143, 181, 149, 0.15)'
-                      },
-                      '&.Mui-selected': {
-                        bgcolor: 'rgba(93, 124, 102, 0.15)',
-                        color: 'primary.main',
-                        fontWeight: 'bold',
-                        border: draggingPhraseId === group.编号 ? 'none' : '1px solid #8FB595',
-                        boxShadow: '0 0 8px rgba(143, 181, 149, 0.4)',
-                        '&:hover': { bgcolor: draggingPhraseId === group.编号 ? 'rgba(93, 124, 102, 0.15)' : 'rgba(143, 181, 149, 0.25)' }
-                      },
-                      ...(dragOverGroupId === group.编号 && {
-                        bgcolor: 'rgba(93, 124, 102, 0.2)',
-                        border: '2px dashed #5D7C66',
-                        transform: 'scale(1.03)',
-                        boxShadow: '0 0 12px rgba(93, 124, 102, 0.3)',
-                        animation: 'pulse 0.8s ease-in-out infinite'
-                      }),
-                      '@keyframes pulse': {
-                        '0%, 100%': { boxShadow: '0 0 8px rgba(93, 124, 102, 0.2)' },
-                        '50%': { boxShadow: '0 0 16px rgba(93, 124, 102, 0.5)' }
-                      },
-                      '&:focus-within .item-menu-button': { opacity: 1, pointerEvents: 'auto' }
-                    }}
-                  >
-                    {!batchMode && !isEditing && !isDragSessionActive && (
-                      <IconButton
-                        className="item-menu-button"
-                        size="small"
-                        aria-label={t('tooltip.more')}
-                        tabIndex={hoverGroupId === group.编号 || focusGroupId === group.编号 ? 0 : -1}
-                        onClick={(e) => { e.stopPropagation(); setGroupMenuAnchor(e.currentTarget); setMenuGroupId(group.编号) }}
-                        sx={{
-                          position: 'absolute',
-                          right: 4,
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          zIndex: 10,
-                          p: 0.5,
-                          opacity: hoverGroupId === group.编号 || focusGroupId === group.编号 ? 1 : 0,
-                          pointerEvents: hoverGroupId === group.编号 || focusGroupId === group.编号 ? 'auto' : 'none',
-                          '&:focus-visible': { opacity: 1, pointerEvents: 'auto' },
-                          transition: 'opacity 0.15s, translate 140ms cubic-bezier(0.2, 0, 0, 1)'
-                        }}
-                      >
-                        <MoreHorizIcon sx={{ fontSize: 18 }} />
-                      </IconButton>
-                    )}
-                    {batchMode && (
-                      <Checkbox
-                        size="small"
-                        checked={selectedGroupIds.has(group.编号)}
-                        tabIndex={-1}
-                        disableRipple
-                        inputProps={{ 'aria-labelledby': `checkbox-list-label-${group.编号}` }}
-                        onClick={(e) => { e.stopPropagation(); toggleGroupSelection(e, group.编号) }}
-                        sx={{ p: 0.5, mr: 1, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.4)', '&.Mui-checked': { color: 'primary.main' } }}
-                      />
-                    )}
-
-                    {inlineEditGroupId === group.编号 ? (
-                      <Box
-                        component="input"
-                        ref={inlineEditInputRef}
-                        autoFocus
-                        value={inlineEditGroupName}
-                        onChange={e => {
-                          inlineGroupDraftRef.current = {
-                            编号: inlineGroupDraftRef.current.编号 || group.编号,
-                            名称: e.target.value
-                          }
-                          setInlineEditGroupName(e.target.value)
-                          duplicateWarningShownRef.current = false // 用户修改时重置警告状态
-                        }}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            handleSaveInlineGroup()
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            handleCancelInlineGroup()
-                          }
-                        }}
-                        onBlur={handleSaveInlineGroup}
-                        onClick={e => e.stopPropagation()}
-                        sx={{
-                          width: '100%',
-                          border: 'none',
-                          outline: 'none',
-                          background: 'transparent',
-                          color: 'inherit',
-                          font: 'inherit',
-                          fontFamily: contentFontStack,
-                          p: '4px 0',
-                          '&::selection': { bgcolor: 'rgba(143, 181, 149, 0.4)', color: 'inherit' }
-                        }}
-                      />
-                    ) : (
-                      <ListItemText
-                        primary={group.名称}
-                        primaryTypographyProps={{ sx: { fontFamily: contentFontStack } }}
-                      />
-                    )}
-                  </ListItemButton>
-                </ListItem>
+                  group={group}
+                  locale={actualLocale}
+                  isEditing={isEditing}
+                  inlineEditGroupName={isEditing ? inlineEditGroupName : ''}
+                  isEntering={isEntering}
+                  isExiting={isExiting}
+                  isDragging={isDragging}
+                  isMovedFromInitial={isDragging && index !== dragItem.current?.initialIndex}
+                  isSelected={selectedGroupId === group.编号}
+                  isDragOver={dragOverGroupId === group.编号}
+                  isFocused={focusGroupId === group.编号}
+                  batchMode={batchMode}
+                  isBatchSelected={batchMode && selectedGroupIds.has(group.编号)}
+                  isDragSessionActive={isDragSessionActive}
+                  isDark={isDark}
+                  contentFontStack={contentFontStack}
+                  inlineEditInputRef={isEditing ? inlineEditInputRef : undefined}
+                  actionsRef={listItemActionsRef}
+                />
               )
             })}
           </List>
@@ -6069,7 +7179,7 @@ export default function App() {
                     disableFocusRipple
                     size="small"
                     aria-label={t('tooltip.newPhrase')}
-                    onClick={handleCreatePhrase}
+                    onClick={() => handleCreatePhrase()}
                     sx={{
                       ...createButtonSx,
                       mr: 0.5,
@@ -6150,7 +7260,7 @@ export default function App() {
                 </Tooltip>
 
                 {/* 仅选中常用语且未选中分组时，允许“移动到分组”操作 */}
-                {selectedPhraseIds.size > 0 && selectedGroupIds.size === 0 ? (
+                {selectedPhraseIds.size > 0 && selectedGroupIds.size === 0 && batchMoveTargetGroups.length > 0 ? (
                   <Tooltip title={t('tooltip.moveToGroup')}>
                     <IconButton
                       size="small"
@@ -6337,18 +7447,11 @@ export default function App() {
                           }
                           setSelectedGroupId(p.所属分组编号)
 
-                          // 2. 清空搜索，关闭搜索框
+                          // 2. 记录待滚动定位的卡片，并立即清空搜索词与防抖词
+                          pendingScrollPhraseIdRef.current = p.编号
                           setSearchFocused(false)
                           setSearchText('')
-
-                          // 3. 滚动到卡片位置并高亮（延迟执行以等待列表完成渲染）。
-                          setTimeout(() => {
-                            const el = document.getElementById(`phrase-${p.编号}`)
-                            if (el) {
-                              el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                              triggerFlip(p.编号)
-                            }
-                          }, 100)
+                          setDebouncedSearchText('')
                         }}
                         onMouseEnter={() => setHoverPhraseId(p.编号)}
                         onMouseLeave={() => setHoverPhraseId(null)}
@@ -6481,7 +7584,7 @@ export default function App() {
                 })}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                {t('ai.currentModel', { model: settings.人工智能模型 || t('settings.defaultAiModel') })}
+                {t('ai.currentModel', { model: currentAiModelStatusLabel })}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
                 {t('ai.importDescription')}
@@ -6588,270 +7691,33 @@ export default function App() {
               const isEntering = enteringCardKeys.has(lifecycleKey)
               const isExiting = exitingCardKeys.has(lifecycleKey)
               const isPreviewed = isPreviewMode && previewPhraseId === phrase.编号
+              const isDragging = draggingPhraseId === phrase.编号
               return (
-                <Card
-                id={`phrase-${phrase.编号}`}
-                key={phrase.编号}
-                data-drag-type="phrase"
-                data-drag-id={phrase.编号}
-                role="button"
-                tabIndex={isExiting ? -1 : 0}
-                aria-disabled={isExiting || undefined}
-                aria-label={t('accessibility.copyPhrase', { title: String(phrase.标题 || '') })}
-                draggable={false}
-                onPointerDown={e => sortBy === 'custom' && !isExiting && handlePointerDragStart(e, 'phrase', phrase.编号)}
-                onDragStart={e => !isExiting && handleDragStart(e, 'phrase', phrase.编号)}
-                onDragEnter={e => !isExiting && handleDragEnter(e)}
-                onDragEnd={e => !isExiting && handleDragEnd(e)}
-                onDragOver={e => !isExiting && handleDragOver(e)}
-                onDrop={e => !isExiting && handleDrop(e)}
-                onContextMenu={e => {
-                  if (isExiting) {
-                    e.preventDefault()
-                    return
-                  }
-                  handlePhraseContextMenu(e, phrase)
-                }}
-                onWheel={(e) => {
-                  if (isPreviewMode && previewPhraseId != null && previewScrollRef.current) {
-                    previewScrollRef.current.scrollTop += e.deltaY * 0.5
-                    e.stopPropagation()
-                  }
-                }}
-                onMouseEnter={() => {
-                  if (isExiting) return
-                  hoverPhraseIdRef.current = phrase.编号
-                  setHoverPhraseId(phrase.编号)
-                  if (isPreviewMode && !previewKeyboardNavigationRef.current) {
-                    setPreviewPhraseId(phrase.编号)
-                  }
-                }}
-                onMouseMove={(e) => {
-                  if (isExiting) return
-                  if (isPreviewMode && previewKeyboardNavigationRef.current) {
-                    const movementX = Number.isFinite(e.movementX) ? e.movementX : 0
-                    const movementY = Number.isFinite(e.movementY) ? e.movementY : 0
-                    if (movementX === 0 && movementY === 0) return
-                    previewKeyboardNavigationRef.current = false
-                    setPreviewPhraseId(phrase.编号)
-                    return
-                  }
-                  if (flippingPhraseIds.has(phrase.编号)) return
-                  if (draggingPhraseId === phrase.编号) return // 拖拽时禁用3D效果
-                  if (isPreviewed) return
-                  schedulePointerVisual(e, 'tilt')
-                }}
-                onMouseLeave={(e) => {
-                  hoverPhraseIdRef.current = null
-                  setHoverPhraseId(null)
-                  if (flippingPhraseIds.has(phrase.编号)) return
-                  resetPointerVisual(e, 'tilt')
-                }}
-                onClick={(e) => {
-                  if (isExiting) return
-                  if (batchMode) {
-                    togglePhraseSelection(e, phrase.编号)
-                  } else {
-                    e.currentTarget.style.transform = '' // 清除倾斜效果，避免干扰动画
-                    triggerFlip(phrase.编号)
-                    handleCopyPhrase(phrase)
-                  }
-                }}
-                onKeyDown={e => {
-                  if (isExiting) return
-                  if (e.key !== 'Enter') return
-                  e.preventDefault()
-                  if (batchMode) {
-                    togglePhraseSelection(e, phrase.编号)
-                  } else {
-                    triggerFlip(phrase.编号)
-                    handleCopyPhrase(phrase)
-                  }
-                }}
-                sx={{
-                  mb: 1,
-                  outline: 'none',
-                  '&:focus, &:focus-visible': { outline: 'none' },
-                  cursor: isExiting ? 'default' : 'pointer',
-                  contentVisibility: isDragSessionActive || isEntering || isExiting || isPreviewed ? 'visible' : 'auto',
-                  containIntrinsicSize: '0 132px',
-                  bgcolor: selectedPhraseIds.has(phrase.编号) ? (isDark ? 'rgba(143, 181, 149, 0.15)' : 'rgba(93, 124, 102, 0.15)') : (selectedPhraseId === phrase.编号 ? (isDark ? 'rgba(143, 181, 149, 0.1)' : 'rgba(93, 124, 102, 0.1)') : (isDark ? '#2d2e32' : 'background.paper')),
-                  border: selectedPhraseIds.has(phrase.编号) ? (isDark ? '1px solid #8FB595' : '1px solid #5D7C66') : (isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(67, 52, 27, 0.05)'),
-                  borderRadius: '12px',
-                  boxShadow: (selectedPhraseIds.has(phrase.编号) || selectedPhraseId === phrase.编号)
-                    ? (isDark ? '0 4px 12px rgba(0,0,0,0.2)' : '0 4px 12px rgba(67, 52, 27, 0.08)')
-                    : 'none',
-                  // 使用 transition 让卡片平滑回正；鼠标移动时暂时移除过渡，避免跟手操作产生延迟。
-                  transition: isExiting ? 'none' : (hoverPhraseId === phrase.编号 ? 'box-shadow 0.1s, border 0.3s' : 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)'), // 弹性回正
-                  position: 'relative',
-                  overflow: 'visible', // 保持可见以显示右上角按钮和标签；高亮边界由伪元素限制在卡片内部。
-                  transformStyle: 'preserve-3d', // 为卡片翻转效果保留三维变换空间。
-
-                  '@keyframes flip': {
-                    '0%': { transform: 'perspective(1000px) rotateY(0)' },
-                    '50%': { transform: 'perspective(1000px) rotateY(180deg)' },
-                    '100%': { transform: 'perspective(1000px) rotateY(360deg)' }
-                  },
-                  ...getCardLifecycleStyles({
-                    animationName: 'phraseManagerPhraseCard',
-                    isEntering,
-                    isExiting,
-                    maxHeight: 96 + settings.卡片预览行数 * 24,
-                    marginBottom: '8px',
-                    idleAnimation: flippingPhraseIds.has(phrase.编号) && !isPreviewed
-                      ? 'flip 0.6s cubic-bezier(0.4, 0, 0.2, 1)'
-                      : 'none'
-                  }),
-
-                  '&:hover': isPreviewed && !isExiting ? {
-                    boxShadow: isDark ? '0 8px 24px rgba(0, 0, 0, 0.4)' : '0 8px 24px rgba(67, 52, 27, 0.2)',
-                    borderColor: isDark ? '#8FB595' : '#5D7C66',
-                    zIndex: 100
-                  } : isExiting ? {
-                    boxShadow: (selectedPhraseIds.has(phrase.编号) || selectedPhraseId === phrase.编号)
-                      ? (isDark ? '0 4px 12px rgba(0,0,0,0.2)' : '0 4px 12px rgba(67, 52, 27, 0.08)')
-                      : 'none',
-                    borderColor: selectedPhraseIds.has(phrase.编号)
-                      ? (isDark ? '#8FB595' : '#5D7C66')
-                      : (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(67, 52, 27, 0.05)'),
-                    zIndex: 'auto'
-                  } : {
-                    // 使用较小扩散范围和负扩散半径，让未选中卡片的阴影更紧致。
-                    boxShadow: isDark ? '0 6px 16px -4px rgba(0,0,0,0.3)' : '0 6px 16px -4px rgba(67, 52, 27, 0.08)',
-                    borderColor: draggingPhraseId === phrase.编号
-                      ? (index !== dragItem.current?.initialIndex
-                        ? (isDark ? '#8FB595' : '#5D7C66')
-                        : (isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.2)'))
-                      : (isDark ? 'rgba(255,255,255,0.2)' : 'rgba(67, 52, 27, 0.15)'),
-                    zIndex: 10,
-                  },
-                  ...(draggingPhraseId === phrase.编号 && {
-                    opacity: 0.8,
-                    transform: 'scale(0.95) rotate(-1deg)',
-                    boxShadow: isDark ? '0 8px 24px rgba(0, 0, 0, 0.4)' : '0 8px 24px rgba(67, 52, 27, 0.2)',
-                    zIndex: 100,
-                    border: index !== dragItem.current?.initialIndex
-                      ? (isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66')
-                      : (isDark ? '2px dashed rgba(255,255,255,0.2)' : '2px dashed rgba(0,0,0,0.2)')
-                  }),
-                  ...(isPreviewed && !isExiting && {
-                    animation: 'none',
-                    opacity: 0.8,
-                    transform: 'scale(0.95) rotate(-1deg)',
-                    boxShadow: isDark ? '0 8px 24px rgba(0, 0, 0, 0.4)' : '0 8px 24px rgba(67, 52, 27, 0.2)',
-                    zIndex: 100,
-                    border: isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66'
-                  })
-                }}
-              >
-                {/* 左上角复制标识（圆角矩形） */}
-                {copiedPhraseIds.has(phrase.编号) && (
-                  <Box
-                    sx={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: 12,
-                      height: 12,
-                      bgcolor: '#f0b429',
-                      borderTopLeftRadius: theme => theme.shape.borderRadius,
-                      borderBottomRightRadius: 8,
-                      zIndex: 1
-                    }}
-                  />
-                )}
-                {/* 右上角操作按钮 */}
-                <Box sx={{ position: 'absolute', top: 6, right: 8, display: 'flex', alignItems: 'center', gap: 1 }}>
-                  {hoverPhraseId === phrase.编号 && !isDragSessionActive && !isExiting && (
-                    <>
-                      <Tooltip title={t('tooltip.edit')}>
-                        <IconButton
-                          size="small"
-                          aria-label={t('tooltip.edit')}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleEditPhraseClick(phrase)
-                          }}
-                          sx={{ p: 0.25, color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-                        >
-                          <EditIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title={t('tooltip.clone')}>
-                        <IconButton
-                          size="small"
-                          aria-label={t('tooltip.clone')}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleClonePhrase(phrase)
-                          }}
-                          sx={{ p: 0.25, color: 'text.secondary', '&:hover': { color: 'info.main' } }}
-                        >
-                          <PostAddIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title={t('tooltip.delete')}>
-                        <IconButton
-                          size="small"
-                          aria-label={t('tooltip.delete')}
-                          onClick={(e) => { e.stopPropagation(); handleDeletePhrase(phrase.编号) }}
-                          sx={{ p: 0.25, color: 'text.secondary', '&:hover': { color: 'error.main' } }}
-                        >
-                          <DeleteIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </Tooltip>
-                    </>
-                  )}
-                  {/* 序号标签 */}
-                  <Box sx={{
-                    bgcolor: 'rgba(230, 180, 80, 0.2)',
-                    color: '#E6B450',
-                    px: 0.5,
-                    borderRadius: '50%',
-                    fontSize: 10,
-                    fontWeight: 500,
-                    minWidth: 20,
-                    height: 20,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}>
-                    {index + 1}
-                  </Box>
-                </Box>
-                <CardContent sx={{ pt: 1, pb: 1.5, '&:last-child': { pb: 1.5 } }}>
-                  {/* 元信息行：日期、字符数 */}
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
-                      {phrase.创建时间 ? new Date(phrase.创建时间).toLocaleDateString(actualLocale, { month: 'numeric', day: 'numeric' }) : ''}
-                      {phrase.创建时间 ? ' ' + new Date(phrase.创建时间).toLocaleTimeString(actualLocale, { hour: '2-digit', minute: '2-digit' }) : ''}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: 11 }}>
-                      {t('count.characters', { count: String(phrase.内容 || '').length })}
-                    </Typography>
-                  </Box>
-                  {/* 标题 */}
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600, lineHeight: 1.3, fontFamily: contentFontStack }} noWrap>{phrase.标题}</Typography>
-                  {/* 内容预览 */}
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{
-                      display: '-webkit-box',
-                      WebkitLineClamp: settings.卡片预览行数,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      fontSize: '1rem',
-                      lineHeight: 1.5,
-                      mt: 0.5,
-                      fontFamily: contentFontStack
-                    }}
-                  >
-                    {phrase.内容}
-                  </Typography>
-                </CardContent>
-                </Card>
+                <PhraseCardItem
+                  key={phrase.编号}
+                  phrase={phrase}
+                  index={index}
+                  previewLines={settings.卡片预览行数}
+                  sortByCustom={sortBy === 'custom'}
+                  isEntering={isEntering}
+                  isExiting={isExiting}
+                  isPreviewed={isPreviewed}
+                  isPreviewModeActive={isPreviewMode}
+                  isHovered={hoverPhraseId === phrase.编号}
+                  isSelected={selectedPhraseId === phrase.编号}
+                  isBatchSelected={batchMode && selectedPhraseIds.has(phrase.编号)}
+                  batchMode={batchMode}
+                  isDragging={isDragging}
+                  isMovedFromInitial={isDragging && index !== dragItem.current?.initialIndex}
+                  isDragSessionActive={isDragSessionActive}
+                  isFlipping={flippingPhraseIds.has(phrase.编号)}
+                  isCopied={copiedPhraseIds.has(phrase.编号)}
+                  isDark={isDark}
+                  contentFontStack={contentFontStack}
+                  dateFormatter={dateFormatter}
+                  timeFormatter={timeFormatter}
+                  actionsRef={listItemActionsRef}
+                />
               )
             })}
             {filteredPhrases.length === 0 && (
@@ -6955,7 +7821,7 @@ export default function App() {
                         size="small"
                         aria-label={t('ai.categorize')}
                         onClick={handleAiCategorizeEditPhrase}
-                        disabled={aiCategorizeLoading || groups.length === 0}
+                        disabled={aiCategorizeLoading || batchMoveTargetGroups.length === 0}
                         sx={EDIT_TOOLBAR_BUTTON_SX}
                       >
                         <CategoryOutlinedIcon sx={{ fontSize: 17, stroke: 'currentColor', strokeWidth: 0.6, strokeLinejoin: 'round' }} />
@@ -7026,7 +7892,7 @@ export default function App() {
                 >
                   <Typography variant="body2">{aiError.message}</Typography>
                   <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
-                    {t('ai.currentModel', { model: settings.人工智能模型 || t('settings.defaultAiModel') })}
+                    {t('ai.currentModel', { model: currentAiModelStatusLabel })}
                   </Typography>
                   {aiError.rawSummary && (
                     <Typography variant="caption" sx={{ display: 'block', mt: 0.5, overflowWrap: 'anywhere' }}>
@@ -7049,7 +7915,9 @@ export default function App() {
                       if (e.target.value === '__new__') {
                         openCreateCollectionDialog('category')
                       } else {
-                        const firstGroup = (groupsByCategory.get(e.target.value) || [])[0]
+                        const firstGroup = [...(groupsByCategory.get(e.target.value) || [])]
+                          .filter(group => !group.是否新建 && !group.是否引导演示)
+                          .sort((a, b) => (Number(a.排序) || 0) - (Number(b.排序) || 0))[0]
                         if (firstGroup) {
                           applyEditPhraseChange({ 所属分组编号: firstGroup.编号 })
                         } else {
@@ -7071,9 +7939,14 @@ export default function App() {
                       }
                     }}
                   >
-                    {categories.map(category => (
-                      <MenuItem key={category.编号} value={category.编号} sx={{ fontFamily: contentFontStack }}>{category.名称}</MenuItem>
-                    ))}
+                    {categories
+                      .filter(category => (
+                        (!category.是否新建 && !category.是否引导演示) ||
+                        category.编号 === groupsById.get(editPhrase.所属分组编号)?.所属分类编号
+                      ))
+                      .map(category => (
+                        <MenuItem key={category.编号} value={category.编号} sx={{ fontFamily: contentFontStack }}>{category.名称}</MenuItem>
+                      ))}
                     <MenuItem value="__new__" sx={{ borderTop: '1px solid #4a4b4e', color: 'primary.main' }}>
                         <AddIcon sx={{ mr: 0.5, fontSize: 18 }} /> {t('menu.newCategory')}
                     </MenuItem>
@@ -7087,7 +7960,7 @@ export default function App() {
                     sx={{ '& .MuiSelect-select': { py: 0.5, fontFamily: contentFontStack } }}
                     onChange={e => {
                       if (e.target.value === '__new__') {
-                        openCreateCollectionDialog('group')
+                        openCreateCollectionDialog('group', groupsById.get(editPhrase.所属分组编号)?.所属分类编号 || null)
                       } else {
                         applyEditPhraseChange({ 所属分组编号: e.target.value })
                       }
@@ -7106,9 +7979,11 @@ export default function App() {
                       }
                     }}
                   >
-                    {(groupsByCategory.get(groupsById.get(editPhrase.所属分组编号)?.所属分类编号) || []).map(group => (
-                      <MenuItem key={group.编号} value={group.编号} sx={{ fontFamily: contentFontStack }}>{group.名称}</MenuItem>
-                    ))}
+                    {(groupsByCategory.get(groupsById.get(editPhrase.所属分组编号)?.所属分类编号) || [])
+                      .filter(group => (!group.是否新建 && !group.是否引导演示) || group.编号 === editPhrase.所属分组编号)
+                      .map(group => (
+                        <MenuItem key={group.编号} value={group.编号} sx={{ fontFamily: contentFontStack }}>{group.名称}</MenuItem>
+                      ))}
                     <MenuItem value="__new__" sx={{ borderTop: '1px solid #4a4b4e', color: 'primary.main' }}>
                         <AddIcon sx={{ mr: 0.5, fontSize: 18 }} /> {t('menu.newGroup')}
                     </MenuItem>
@@ -7228,201 +8103,27 @@ export default function App() {
                     const lifecycleKey = cardAnimationKey('category', category.编号)
                     const isEntering = enteringCardKeys.has(lifecycleKey)
                     const isExiting = exitingCardKeys.has(lifecycleKey)
+                    const isDragging = draggingPhraseId === category.编号
                     return (
-                      <ListItem
+                      <CategoryListItem
                         key={category.编号}
-                        disablePadding
-                        data-drag-type="category"
-                        data-drag-id={category.编号}
-                        onFocusCapture={() => setFocusCategoryId(category.编号)}
-                        onBlurCapture={e => {
-                          if (!e.currentTarget.contains(e.relatedTarget)) setFocusCategoryId(null)
-                        }}
-                        onContextMenu={(e) => {
-                          if (!isEditing) {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            setCategoryContextMenu({
-                              mouseX: e.clientX + 2,
-                              mouseY: e.clientY - 6,
-                              category: category
-                            })
-                          }
-                        }}
-                        onMouseEnter={() => setHoverCategoryId(category.编号)}
-                        onMouseLeave={() => setHoverCategoryId(null)}
-                        draggable={false}
-                        onPointerDown={(e) => !isEditing && !isExiting && handlePointerDragStart(e, 'category', category.编号)}
-                        onDragStart={(e) => handleDragStart(e, 'category', category.编号)}
-                        onDragEnd={handleDragEnd}
-                        sx={{
-                          mb: 0.5,
-                          borderRadius: '8px', // 圆角
-                          contentVisibility: isDragSessionActive || isEntering || isExiting ? 'visible' : 'auto',
-                          containIntrinsicSize: '0 36px',
-                          // 拖拽悬停时显示虚线边框预览。
-                          border: draggingPhraseId === category.编号
-                            ? (index !== dragItem.current?.initialIndex
-                              ? (isDark ? '2px dashed #8FB595' : '2px dashed #5D7C66') // 位置改变：绿色
-                              : (isDark ? '2px dashed rgba(255,255,255,0.2)' : '2px dashed rgba(0,0,0,0.2)')) // 位置不变：灰色
-                            : '2px solid transparent',
-                          opacity: draggingPhraseId === category.编号 ? 0.8 : 1,
-                          ...getCardLifecycleStyles({
-                            animationName: 'phraseManagerGroupCard',
-                            isEntering,
-                            isExiting,
-                            maxHeight: 80,
-                            marginBottom: '4px'
-                          })
-                        }}
-                        onDragOver={(e) => {
-                          handleDragOver(e) // 触发滚动检查
-                          handleDragEnter(e) // 触发排序检查
-                        }}
-                        onDrop={(e) => {
-                          // 批量模式下拖拽到分类
-                          if (batchMode && (selectedGroupIds.size > 0 || selectedPhraseIds.size > 0)) {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            handleBatchDragToCategory(category.编号)
-                            return
-                          }
-                          handleDrop(e, 'category', category.编号)
-                        }}
-                      >
-                        <ListItemButton
-                          selected={selectedCategoryId === category.编号}
-                          disableRipple={draggingPhraseId === category.编号} // 拖拽时禁用波纹
-                          onClick={() => {
-                            if (!isEditing) {
-                              const firstChild = [...latestCollectionsRef.current.分组]
-                                .filter(group => group.所属分类编号 === category.编号 && !group.是否新建)
-                                .sort((a, b) => (a.排序 || 0) - (b.排序 || 0))[0]
-                              setSelectedCategoryId(category.编号)
-                              setSelectedGroupId(firstChild?.编号 || null)
-                              // 切换分类时清空批量选择
-                              setSelectedPhraseIds(new Set())
-                              setSelectedGroupIds(new Set())
-                            }
-                          }}
-                          onMouseMove={(e) => {
-                            if (draggingPhraseId === category.编号) return // 拖拽时禁用光标跟随
-                            schedulePointerVisual(e, 'highlight')
-                          }}
-                          onMouseLeave={(e) => {
-                            resetPointerVisual(e, 'highlight')
-                          }}
-                          sx={{
-                            borderRadius: '8px',
-                            pr: 3.5, // 只有按钮宽度，极小间距
-                            position: 'relative',
-                            overflow: 'hidden',
-                            '&::before': {
-                              content: '""',
-                              position: 'absolute',
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              background: `radial-gradient(circle at var(--x, 50%) var(--y, 50%), ${isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(67, 52, 27, 0.05)'}, transparent 60%)`,
-                              opacity: 0,
-                              transition: 'opacity 0.2s',
-                              pointerEvents: 'none',
-                              zIndex: 1
-                            },
-                            '&:hover::before': {
-                              opacity: draggingPhraseId === category.编号 ? 0 : 1, // 拖拽时禁用高光
-                            },
-                            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                            '&:hover': {
-                              bgcolor: draggingPhraseId === category.编号 ? 'transparent' : 'rgba(143, 181, 149, 0.15)' // 拖拽时禁用悬停背景。
-                            },
-                            '&.Mui-selected': {
-                              bgcolor: 'rgba(93, 124, 102, 0.15)',
-                              color: 'primary.main',
-                              fontWeight: 'bold',
-                              '&:hover': { bgcolor: draggingPhraseId === category.编号 ? 'rgba(93, 124, 102, 0.15)' : 'rgba(143, 181, 149, 0.25)' }
-                            },
-                            '&:focus-within .item-menu-button': { opacity: 1, pointerEvents: 'auto' }
-                          }}
-                        >
-                          {/* 移入内部的菜单按钮 */}
-                          {!isEditing && !isDragSessionActive && (
-                            <IconButton
-                              className="item-menu-button"
-                              size="small"
-                              aria-label={t('tooltip.more')}
-                              tabIndex={hoverCategoryId === category.编号 || focusCategoryId === category.编号 ? 0 : -1}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setCategoryMenuAnchor(e.currentTarget)
-                                setMenuCategoryId(category.编号)
-                              }}
-                              sx={{
-                                position: 'absolute',
-                                right: 4,
-                                top: '50%',
-                                transform: 'translateY(-50%)',
-                                zIndex: 10,
-                                p: 0.5,
-                                opacity: hoverCategoryId === category.编号 || focusCategoryId === category.编号 ? 1 : 0,
-                                pointerEvents: hoverCategoryId === category.编号 || focusCategoryId === category.编号 ? 'auto' : 'none',
-                                '&:focus-visible': { opacity: 1, pointerEvents: 'auto' },
-                                transition: 'opacity 0.15s, translate 140ms cubic-bezier(0.2, 0, 0, 1)'
-                              }}
-                            >
-                              <MoreHorizIcon sx={{ fontSize: 18 }} />
-                            </IconButton>
-                          )}
-
-                          {isEditing ? (
-                            <Box
-                              component="input"
-                              ref={inlineEditCategoryInputRef}
-                              autoFocus
-                              value={inlineEditCategoryName}
-                              onChange={e => {
-                                inlineCategoryDraftRef.current = {
-                                  编号: inlineCategoryDraftRef.current.编号 || category.编号,
-                                  名称: e.target.value
-                                }
-                                setInlineEditCategoryName(e.target.value)
-                              }}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault()
-                                  handleSaveInlineCategory()
-                                } else if (e.key === 'Escape') {
-                                  e.preventDefault()
-                                  e.stopPropagation()
-                                  handleCancelInlineCategory()
-                                }
-                              }}
-                              onBlur={handleSaveInlineCategory}
-                              onClick={e => e.stopPropagation()}
-                              sx={{
-                                width: '100%',
-                                border: 'none',
-                                outline: 'none',
-                                background: 'transparent',
-                                 color: 'inherit',
-                                 font: 'inherit',
-                                 fontFamily: contentFontStack,
-                                 p: '4px 0',
-                                '&::selection': { bgcolor: 'rgba(143, 181, 149, 0.4)', color: 'inherit' },
-                                zIndex: 2, position: 'relative'
-                              }}
-                            />
-                          ) : (
-                            <ListItemText
-                              primary={category.名称}
-                              primaryTypographyProps={{ sx: { zIndex: 2, position: 'relative', fontFamily: contentFontStack } }}
-                              secondary={t('count.groups', { count: (groupsByCategory.get(category.编号) || []).length })}
-                              secondaryTypographyProps={{ sx: { zIndex: 2, position: 'relative', fontSize: '0.8125rem' } }}
-                            />
-                          )}
-                        </ListItemButton>
-                      </ListItem>
+                        category={category}
+                        locale={actualLocale}
+                        groupCount={(groupsByCategory.get(category.编号) || []).length}
+                        isEditing={isEditing}
+                        inlineEditCategoryName={isEditing ? inlineEditCategoryName : ''}
+                        isEntering={isEntering}
+                        isExiting={isExiting}
+                        isDragging={isDragging}
+                        isMovedFromInitial={isDragging && index !== dragItem.current?.initialIndex}
+                        isSelected={selectedCategoryId === category.编号}
+                        isFocused={focusCategoryId === category.编号}
+                        isDragSessionActive={isDragSessionActive}
+                        isDark={isDark}
+                        contentFontStack={contentFontStack}
+                        inlineEditCategoryInputRef={isEditing ? inlineEditCategoryInputRef : undefined}
+                        actionsRef={listItemActionsRef}
+                      />
                     )
                   })
                 )}
@@ -7623,13 +8324,13 @@ export default function App() {
             }
           }}
         >
-          {groups.map(group => (
+          {batchMoveTargetGroups.map(group => (
             <MenuItem
               key={group.编号}
               onClick={() => handleBatchMove(group.编号)}
               sx={{ py: 0.75, px: 1.5, fontSize: 13, fontFamily: contentFontStack }}
             >
-              {group.名称}
+              {group.label}
             </MenuItem>
           ))}
         </Menu>
@@ -7791,8 +8492,8 @@ export default function App() {
         >
           <MenuItem
             onClick={() => {
-              const groupId = groupContextMenu?.group?.编号 || menuGroupId
-              const group = groupsById.get(groupId)
+              const targetGroupId = groupContextMenu?.group?.编号 || menuGroupId
+              const group = groupsById.get(targetGroupId)
               setGroupMenuAnchor(null)
               setGroupContextMenu(null)
               if (group) handleEditGroup(group)
@@ -7802,19 +8503,34 @@ export default function App() {
             <EditIcon sx={{ mr: 0.75, fontSize: 16 }} /> {t('menu.rename')}
           </MenuItem>
           <MenuItem
-            onClick={() => { setGroupMenuAnchor(null); setGroupContextMenu(null); handleGroupMoveToTop(menuGroupId) }}
+            onClick={() => {
+              const targetGroupId = groupContextMenu?.group?.编号 || menuGroupId
+              setGroupMenuAnchor(null)
+              setGroupContextMenu(null)
+              if (targetGroupId) handleGroupMoveToTop(targetGroupId)
+            }}
             sx={{ py: 0.75, px: 1.5, fontSize: 13 }}
           >
             <VerticalAlignTopIcon sx={{ mr: 0.75, fontSize: 16 }} /> {t('menu.moveToTop')}
           </MenuItem>
           <MenuItem
-            onClick={() => { setGroupMenuAnchor(null); setGroupContextMenu(null); handleGroupMoveToBottom(menuGroupId) }}
+            onClick={() => {
+              const targetGroupId = groupContextMenu?.group?.编号 || menuGroupId
+              setGroupMenuAnchor(null)
+              setGroupContextMenu(null)
+              if (targetGroupId) handleGroupMoveToBottom(targetGroupId)
+            }}
             sx={{ py: 0.75, px: 1.5, fontSize: 13 }}
           >
             <VerticalAlignBottomIcon sx={{ mr: 0.75, fontSize: 16 }} /> {t('menu.moveToBottom')}
           </MenuItem>
           <MenuItem
-            onClick={() => { setGroupMenuAnchor(null); setGroupContextMenu(null); handleDeleteGroup(menuGroupId) }}
+            onClick={() => {
+              const targetGroupId = groupContextMenu?.group?.编号 || menuGroupId
+              setGroupMenuAnchor(null)
+              setGroupContextMenu(null)
+              if (targetGroupId) handleDeleteGroup(targetGroupId)
+            }}
             sx={{ py: 0.75, px: 1.5, fontSize: 13, color: 'error.main' }}
           >
             <DeleteIcon sx={{ mr: 0.75, fontSize: 16 }} /> {t('menu.delete')}
@@ -8307,11 +9023,28 @@ export default function App() {
                     '.MuiSelect-select': {
                       display: 'flex',
                       alignItems: 'center',
+                      minWidth: 0,
+                      overflow: 'hidden',
                       py: 1
                     }
                   }}
                   size="small"
                   displayEmpty
+                  renderValue={(value) => (
+                    <Box
+                      component="span"
+                      sx={{
+                        display: 'block',
+                        minWidth: 0,
+                        flex: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {!value ? defaultAiModelLabel : selectedAiModelLabel}
+                    </Box>
+                  )}
                   MenuProps={{
                     PaperProps: {
                       sx: {
@@ -8331,12 +9064,15 @@ export default function App() {
                     disableScrollLock: true
                   }}
                 >
-                  <MenuItem value="">{t('settings.defaultAiModel')}</MenuItem>
-                  {availableAiModels.map(m => (
+                  <MenuItem value="">{defaultAiModelLabel}</MenuItem>
+                  {modelOptions.map(m => (
                     <MenuItem key={m.id} value={m.id}>
-                      {m.label || m.id}
+                      {m.label}
                     </MenuItem>
                   ))}
+                  {Boolean(settings.人工智能模型) && !modelOptions.some(m => m.id === String(settings.人工智能模型).trim()) && (
+                    <MenuItem value={settings.人工智能模型}>{settings.人工智能模型}</MenuItem>
+                  )}
                   {aiModelsLoading && <MenuItem disabled>{t('ai.modelLoading')}</MenuItem>}
                 </Select>
                 <Tooltip title={t('ai.refreshModels')}>
@@ -8358,7 +9094,10 @@ export default function App() {
                   <IconButton
                     size="small"
                     aria-label={t('ai.openModelsSettings')}
-                    onClick={() => host.openAiModelsSettings()}
+                    onClick={() => {
+                      aiModelsLoadedRef.current = false
+                      host.openAiModelsSettings()
+                    }}
                     sx={{ width: 40, height: 40, color: 'text.secondary' }}
                   >
                     <ChecklistOutlinedIcon />
@@ -8443,7 +9182,7 @@ export default function App() {
         </DialogTitle>
         <DialogContent>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-            {t('ai.currentModel', { model: settings.人工智能模型 || t('settings.defaultAiModel') })}
+            {t('ai.currentModel', { model: currentAiModelStatusLabel })}
           </Typography>
           {/* 如果有现有内容，显示模式选择 */}
           {editPhrase?.内容?.trim() && !aiResult && (

@@ -40,25 +40,25 @@ export default {
     "batchMovedToTop": "Выбранные элементы перемещены в начало",
     "batchMovedToBottom": "Выбранные элементы перемещены в конец",
     "phraseCloned": "Фраза продублирована",
-    "copiedToUncategorized": "Скопировано в «Без категории»",
-    "movedToUncategorized": "Перемещено в «Без категории»",
+    "copiedToUncategorized": "Скопировано в «Без группы»",
+    "movedToUncategorized": "Перемещено в «Без группы»",
     "phrasesCopiedToUncategorized": {
-      "one": "В «Без категории» скопирована {count} фраза",
-      "few": "В «Без категории» скопировано {count} фразы",
-      "many": "В «Без категории» скопировано {count} фраз",
-      "other": "В «Без категории» скопировано {count} фразы"
+      "one": "В «Без группы» скопирована {count} фраза",
+      "few": "В «Без группы» скопировано {count} фразы",
+      "many": "В «Без группы» скопировано {count} фраз",
+      "other": "В «Без группы» скопировано {count} фразы"
     },
     "phrasesMovedToUncategorized": {
-      "one": "В «Без категории» перемещена {count} фраза",
-      "few": "В «Без категории» перемещено {count} фразы",
-      "many": "В «Без категории» перемещено {count} фраз",
-      "other": "В «Без категории» перемещено {count} фразы"
+      "one": "В «Без группы» перемещена {count} фраза",
+      "few": "В «Без группы» перемещено {count} фразы",
+      "many": "В «Без группы» перемещено {count} фраз",
+      "other": "В «Без группы» перемещено {count} фразы"
     },
     "exportSuccess": "Экспорт завершён",
     "exportFailed": "Не удалось экспортировать: {error}",
     "importSuccess": "Импорт завершён. Категорий: {categories}; фраз: {phrases}",
     "importFailed": "Не удалось импортировать: {error}",
-    "batchExportSuccess": "Экспорт завершён. Категорий: {categories}; фраз: {phrases}",
+    "batchExportSuccess": "Экспорт завершён. Групп: {groups}; фраз: {phrases}",
     "iflytekImportSuccess": "Импорт из метода ввода iFlytek завершён. Категорий: {categories}; фраз: {phrases}",
     "iflytekExportSuccess": "Фразы экспортированы для iFlytek",
     "guideCompleted": "Обучение завершено. Демонстрационные данные удалены, а ваши настоящие данные не изменены.",
@@ -140,7 +140,7 @@ export default {
   },
   "empty": {
     "noCategories": "Категорий пока нет",
-    "quickJump": "Категория: Категории",
+    "quickJump": "Перейти к группе",
     "noResults": "Совпадений нет",
     "noPhrases": "Фраз пока нет",
     "noGroups": "Групп пока нет",
@@ -229,6 +229,7 @@ export default {
     "previewLines": "Строк в предпросмотре: {count}",
     "aiModel": "Модель ИИ",
     "defaultAiModel": "Модель по умолчанию",
+    "defaultAiModelWithCurrent": "Модель по умолчанию (текущая: {model})",
     "aiPrompts": "Инструкции для ИИ",
     "aiCategorizePrompt": "Категоризация с помощью ИИ",
     "aiTitlePrompt": "Создание заголовков с помощью ИИ",
@@ -414,7 +415,7 @@ export default {
       "phraseTitle": "👋 Добро пожаловать!",
       "phraseContent": "Это пример фразы. Щёлкните, чтобы скопировать её, или попробуйте перетащить.",
       "phraseTitle2": "⌨️ Сочетания клавиш",
-      "phraseContent2": "Выберите меня и нажмите Ctrl+C, чтобы скопировать, Ctrl+D, чтобы дублировать, или Delete, чтобы удалить.",
+      "phraseContent2": "Наведите на меня указатель и нажмите Ctrl+C, чтобы скопировать, Ctrl+D, чтобы дублировать, или Delete, чтобы удалить.",
       "phraseTitle3": "🖱️ Перетаскивание",
       "phraseContent3": "Нажмите и перетащите меня для сортировки или перенесите в другую группу слева."
     }

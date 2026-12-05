@@ -122,11 +122,28 @@ function collectSourceFiles(directory) {
 collectSourceFiles(sourceRoot)
 
 const staticTranslationKeys = new Set()
-const translationCall = /\bt\s*\(\s*(['"])([^'"\\]*(?:\\.[^'"\\]*)*)\1/g
+const translationCall = /\bt\s*\(\s*(['"])([^'"\\]*(?:\\.[^'"\\]*)*)\1(?:\s*,\s*\{([^{}]*)\})?\s*\)/g
+const rawTemplateKeys = new Set(['ai.prompt.categorizeSystem'])
 for (const filename of sourceFiles) {
   const source = fs.readFileSync(filename, 'utf8')
-  for (const match of source.matchAll(translationCall)) {
+  for (const match of source.matchAll(/\bt\s*\(\s*(['"])([^'"\\]*(?:\\.[^'"\\]*)*)\1/g)) {
     staticTranslationKeys.add(match[2].replace(/\\(['"])/g, '$1'))
+  }
+  for (const match of source.matchAll(translationCall)) {
+    const key = match[2].replace(/\\(['"])/g, '$1')
+    const objectArgs = match[3]
+    const expected = placeholderSet(referenceValues[key] || [])
+    if (expected.size === 0 && !objectArgs) continue
+    if (objectArgs === undefined && rawTemplateKeys.has(key)) continue
+    const passed = new Set(
+      objectArgs
+        ? [...objectArgs.matchAll(/(?:^|,)\s*(\w+)\s*(?::|,|$)/g)].map(item => item[1])
+        : []
+    )
+    const missing = [...expected].filter(token => !passed.has(token))
+    if (missing.length > 0) {
+      fail(`${path.relative(projectRoot, filename)} calls t('${key}') missing placeholder(s): ${missing.join(', ')}`)
+    }
   }
 }
 

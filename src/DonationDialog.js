@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
@@ -12,6 +12,10 @@ import { t } from './locales'
 // 单个二维码展示单元：根据主题切换图片，并在资源加载失败时显示可读的占位提示。
 function DonationQrCode({ label, src, lightSrc, isDark }) {
     const [missing, setMissing] = useState(false)
+
+    useEffect(() => {
+        setMissing(false)
+    }, [src, lightSrc, isDark])
 
     return (
         <Box sx={{ minWidth: 0, textAlign: 'center' }}>

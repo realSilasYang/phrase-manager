@@ -9,14 +9,19 @@ import { createRecoveryBackup, decodeRecoveryBackup, restoreRecoveryBackup } fro
 // 全局错误卡片使用固定容器，避免多个错误事件分别创建整套浮层。
 const GLOBAL_ERROR_ID = 'global-error-' + Date.now()
 
+function sanitizeStack(error) {
+  const raw = error?.stack || error?.message || String(error ?? '')
+  return String(raw).replace(/file:\/\/\/.*?([^\/\\]+:\d+:\d+)/g, '$1')
+}
+
 // 将错误名称和消息转换为稳定编号，用于合并重复错误提示。
 function hashString(str) {
-  let hash = 0;
+  let hash = 0
   for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
+    hash = (hash << 5) - hash + str.charCodeAt(i)
+    hash |= 0
   }
-  return 'error-' + (hash >>> 0);
+  return 'error-' + (hash >>> 0)
 }
 
 function showGlobalError(err, type) {
@@ -39,7 +44,7 @@ function showGlobalError(err, type) {
       countEl.textContent = '2'
       cardEl.querySelector('.global-error-title')?.prepend(countEl)
     } else {
-      countEl.textContent = String(parseInt(countEl.textContent) + 1)
+      countEl.textContent = String((parseInt(countEl.textContent, 10) || 1) + 1)
     }
     return
   }
@@ -50,8 +55,8 @@ function showGlobalError(err, type) {
     containerEl.className = 'global-error'
     document.body.appendChild(containerEl)
   }
-  const title = (type === 'global' ? t('error.uncaught'): (type === 'promise' ? t('error.unhandledPromise') : ''))
-  const stack = normalized.stack?.replace(/file:\/\/\/.*?([^\/\\]+:\d+:\d+)/g, '$1') || normalized.message
+  const title = (type === 'global' ? t('error.uncaught') : (type === 'promise' ? t('error.unhandledPromise') : ''))
+  const stack = sanitizeStack(normalized)
   cardEl = document.createElement('div')
   cardEl.id = errorId
   cardEl.className = 'global-error-card'
@@ -68,7 +73,7 @@ function showGlobalError(err, type) {
   const copyBtnEl = document.createElement('button')
   copyBtnEl.className = 'global-error-btn'
   copyBtnEl.textContent = t('common.copy')
-  copyBtnEl.onclick = () => { host.copyText(title + '\n' + stack) }
+  copyBtnEl.onclick = () => { host.copyText(title + '\n' + stack).catch(() => {}) }
   const headerEl = document.createElement('div')
   headerEl.className = 'global-error-header'
   const actionsEl = document.createElement('div')
@@ -85,15 +90,14 @@ function showGlobalError(err, type) {
 export default class ErrorBoundary extends React.Component {
   state = {
     error: null,
+    displayStack: '',
     actionError: ''
   }
 
   static getDerivedStateFromError(error) {
-    // 清理堆栈中的本地文件前缀，避免诊断信息带出无关的绝对路径。
-    if (error && error.stack) {
-      error.stack = error.stack.replace(/file:\/\/\/.*?([^\/\\]+:\d+:\d+)/g, '$1')
-    }
-    return { error }
+    // 清理堆栈中的本地文件前缀，避免诊断信息带出无关的绝对路径，且不直接改写可能只读的 Error 属性。
+    const displayStack = sanitizeStack(error)
+    return { error, displayStack }
   }
 
   componentDidMount () {
@@ -118,7 +122,7 @@ export default class ErrorBoundary extends React.Component {
     // 复制当前渲染错误的完整堆栈，便于用户提交问题反馈。
     const error = this.state.error
     if (!error) return
-    host.copyText(t('error.renderTitle') + '\n' + (error.stack || error.message || String(error)))
+    host.copyText(t('error.renderTitle') + '\n' + (this.state.displayStack || sanitizeStack(error))).catch(() => {})
   }
 
   handleExportDiagnostics = async () => {
@@ -135,14 +139,18 @@ export default class ErrorBoundary extends React.Component {
         错误: error ? {
           名称: error.name,
           消息: error.message,
-          堆栈: error.stack || String(error)
+          堆栈: this.state.displayStack || sanitizeStack(error)
         } : null,
         数据摘要: (() => {
-          const backup = createRecoveryBackup()
-          return {
-            分组: backup.分组.length,
-            分类: backup.分类.length,
-            常用语: backup.常用语.length
+          try {
+            const backup = createRecoveryBackup()
+            return {
+              分类: backup.分类.length,
+              分组: backup.分组.length,
+              常用语: backup.常用语.length
+            }
+          } catch (summaryError) {
+            return { 读取失败: String(summaryError?.message || summaryError) }
           }
         })()
       }, null, 2)
@@ -196,7 +204,7 @@ export default class ErrorBoundary extends React.Component {
         <div className='render-error-alert'>
           <Alert variant='filled' severity='error'>
             <AlertTitle>{t('error.renderTitle')}</AlertTitle>
-            <pre>{this.state.error.stack || this.state.error.message || String(this.state.error)}</pre>
+            <pre>{this.state.displayStack || sanitizeStack(this.state.error)}</pre>
             {this.state.actionError && <div>{this.state.actionError}</div>}
             <div className='render-error-actions'>
               <Button onClick={() => window.location.reload()} color='inherit'>{t('error.reload')}</Button>

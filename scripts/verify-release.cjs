@@ -1,5 +1,8 @@
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
+const vm = require('node:vm')
+const Module = require('node:module')
 
 // 发布校验脚本只读取 dist 和 package 元数据，不修改构建产物。
 const projectRoot = path.resolve(__dirname, '..')
@@ -111,14 +114,19 @@ if (logoWidth === 0 || logoHeight === 0 || logoWidth !== logoHeight) {
   fail(`logo must be a non-empty square PNG (got ${logoWidth}x${logoHeight})`)
 }
 
-// 预加载脚本若引用外置依赖，确认这些依赖也被复制进发布包。
+// 预加载脚本若引用外置依赖，确认这些依赖也被复制进发布包，且不得暴露通用路径读写或同步文件 IO。
+let preloadAbsolutePath = null
 if (manifest.preload) {
-  const preload = fs.readFileSync(path.resolve(distRoot, manifest.preload), 'utf8')
+  preloadAbsolutePath = path.resolve(distRoot, manifest.preload)
+  const preload = fs.readFileSync(preloadAbsolutePath, 'utf8')
   if (/require\(['"]iconv-lite['"]\)/.test(preload)) {
     requiredFile('node_modules/iconv-lite/package.json')
   }
   if (/require\(['"]safer-buffer['"]\)/.test(preload)) {
     requiredFile('node_modules/safer-buffer/package.json')
+  }
+  if (/\b(?:readFileSync|writeFileSync|statSync|unlinkSync|rmSync)\b/.test(preload)) {
+    fail('preload.js must not use synchronous fs methods')
   }
 }
 
@@ -171,4 +179,123 @@ for (const file of releaseFiles) {
   }
 }
 
-console.log(`Release verification passed: ${releaseFiles.length} files, ${featureCodes.size} features, logo ${logoWidth}x${logoHeight}`)
+async function verifyPreloadRuntime(preloadFile) {
+  if (!preloadFile) return
+  const preloadSource = fs.readFileSync(preloadFile, 'utf8')
+  const distRequire = Module.createRequire(preloadFile)
+  let nextOpenPaths = []
+  let nextSavePath = null
+  let lastSaveOptions = null
+
+  const sandboxWindow = {
+    utools: {
+      getPath: () => '',
+      getWindowType: () => 'main',
+      showMainWindow: () => {},
+      showOpenDialog: () => nextOpenPaths,
+      showSaveDialog: (options) => {
+        lastSaveOptions = options
+        return nextSavePath
+      }
+    }
+  }
+  const context = vm.createContext({
+    window: sandboxWindow,
+    globalThis: sandboxWindow,
+    require: distRequire,
+    Buffer,
+    Uint8Array,
+    Promise,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Error,
+    RegExp,
+    JSON,
+    process: { platform: process.platform }
+  })
+  vm.runInContext(preloadSource, context, { filename: preloadFile })
+
+  const services = sandboxWindow.services
+  if (!services || typeof services !== 'object' || !Object.isFrozen(services)) {
+    fail('preload.js must expose a frozen window.services object')
+  }
+  const exposedKeys = Object.keys(services).sort()
+  const expectedKeys = ['listLocalFonts', 'pickImportFile', 'saveExportFile']
+  if (JSON.stringify(exposedKeys) !== JSON.stringify(expectedKeys)) {
+    fail(`preload.js exposed unexpected services: ${exposedKeys.join(', ')}`)
+  }
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phrase-manager-verify-'))
+  try {
+    // 1. 验证路径清洗、UTF-8 导出与导入
+    const jsonTarget = path.join(tempDir, 'exported.json')
+    nextSavePath = jsonTarget
+    const savedJson = await services.saveExportFile({
+      content: '{"分类":[],"分组":[],"常用语":[]}',
+      filename: '../../etc/passwd',
+      extensions: ['json', 'exe'],
+      encoding: 'utf-8'
+    })
+    if (savedJson !== true) fail('saveExportFile failed to save valid JSON')
+    if (lastSaveOptions.defaultPath !== 'passwd.json' || JSON.stringify(lastSaveOptions.filters[0].extensions) !== '["json"]') {
+      fail(`saveExportFile failed to sanitize defaultPath/extensions: ${JSON.stringify(lastSaveOptions)}`)
+    }
+
+    nextOpenPaths = [jsonTarget]
+    const pickedJson = await services.pickImportFile({ extensions: ['json', 'pem'] })
+    if (!pickedJson || pickedJson.name !== 'exported.json' || !(pickedJson.buffer instanceof Uint8Array)) {
+      fail('pickImportFile failed to read exported JSON buffer')
+    }
+    if ('path' in pickedJson) {
+      fail('pickImportFile must not leak full filesystem path to renderer')
+    }
+
+    // 2. 验证 GBK CSV 编码导出（直接走 dist/node_modules/iconv-lite）
+    const csvTarget = path.join(tempDir, 'iflytek.csv')
+    nextSavePath = csvTarget
+    const savedCsv = await services.saveExportFile({
+      content: '常用语分组,常用语内容\r\n问候,你好',
+      filename: 'backup.csv',
+      extensions: ['csv'],
+      encoding: 'gbk'
+    })
+    if (savedCsv !== true || fs.readFileSync(csvTarget).length === 0) {
+      fail('saveExportFile failed to encode GBK CSV')
+    }
+
+    // 3. 验证非白名单扩展名拦截
+    const forbiddenFile = path.join(tempDir, 'secret.key')
+    fs.writeFileSync(forbiddenFile, 'secret', 'utf8')
+    nextOpenPaths = [forbiddenFile]
+    let blockedRead = false
+    try {
+      await services.pickImportFile({ extensions: ['json'] })
+    } catch (error) {
+      blockedRead = error?.code === 'UNSUPPORTED_EXTENSION'
+    }
+    if (!blockedRead) fail('pickImportFile failed to block disallowed file extension')
+
+    nextSavePath = path.join(tempDir, 'payload.bat')
+    let blockedWrite = false
+    try {
+      await services.saveExportFile({ content: 'echo 1', filename: 'a.json', extensions: ['json'] })
+    } catch (error) {
+      blockedWrite = error?.code === 'UNSUPPORTED_EXTENSION'
+    }
+    if (!blockedWrite) fail('saveExportFile failed to block disallowed save extension')
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+}
+
+verifyPreloadRuntime(preloadAbsolutePath).then(() => {
+  console.log(`Release verification passed: ${releaseFiles.length} files, ${featureCodes.size} features, logo ${logoWidth}x${logoHeight}`)
+}).catch(error => {
+  console.error(error)
+  process.exit(1)
+})

@@ -62,45 +62,57 @@ function normalizeObject(source, fields, kind) {
   const cachedRefs = canonicalObjectRefs.get(kind)
   if (cachedRefs?.has(source) && Object.isFrozen(source)) return source
   const sourceKeys = Object.keys(source)
-  const hasCanonicalIdentifiers = sourceKeys.every(key => (
-    !IDENTIFIER_FIELDS.has(key) || source[key] == null || (
-      typeof source[key] === 'string' && source[key] === source[key].trim()
-    )
-  ))
-  const hasCanonicalNumbers = sourceKeys.every(key => (
-    !NUMERIC_FIELDS.has(key) || source[key] == null || (
-      typeof source[key] === 'number' && Number.isFinite(source[key]) &&
-      (key !== '使用次数' || (Number.isInteger(source[key]) && source[key] >= 0))
-    )
-  ))
-  const hasCanonicalNames = sourceKeys.every(key => (
-    key !== '名称' || source[key] == null || (typeof source[key] === 'string' && source[key] === source[key].trim())
-  ))
-  const hasCanonicalText = sourceKeys.every(key => (
-    !['标题', '内容'].includes(key) || source[key] == null || typeof source[key] === 'string'
-  ))
-  const hasRequiredFields = (REQUIRED_CANONICAL_FIELDS[kind] || []).every(key => (
-    Object.prototype.hasOwnProperty.call(source, key)
-  ))
-  if (allowedKeys && hasRequiredFields && hasCanonicalIdentifiers && hasCanonicalNumbers && hasCanonicalNames && hasCanonicalText && sourceKeys.every(key => allowedKeys.has(key))) {
+  const requiredFields = REQUIRED_CANONICAL_FIELDS[kind] || []
+  let isCanonical = Boolean(allowedKeys)
+  for (let i = 0; isCanonical && i < requiredFields.length; i++) {
+    if (!Object.prototype.hasOwnProperty.call(source, requiredFields[i])) isCanonical = false
+  }
+  for (let i = 0; isCanonical && i < sourceKeys.length; i++) {
+    const key = sourceKeys[i]
+    if (!allowedKeys.has(key)) { isCanonical = false; break }
+    const val = source[key]
+    if (IDENTIFIER_FIELDS.has(key)) {
+      if (kind === 'settings') {
+        if (val != null && !(typeof val === 'string' && val.length > 0 && val === val.trim())) isCanonical = false
+      } else if (typeof val !== 'string' || val.length === 0 || val !== val.trim()) {
+        isCanonical = false
+      }
+    } else if (NUMERIC_FIELDS.has(key)) {
+      if (val == null || typeof val !== 'number' || !Number.isFinite(val) ||
+        (key === '使用次数' && (!Number.isInteger(val) || val < 0))) {
+        isCanonical = false
+      }
+    } else if (key === '名称') {
+      if (val != null && (typeof val !== 'string' || val !== val.trim())) isCanonical = false
+    } else if (key === '标题' || key === '内容') {
+      if (val != null && typeof val !== 'string') isCanonical = false
+    }
+  }
+  if (isCanonical) {
     if (Object.isFrozen(source)) cachedRefs?.add(source)
     return source
   }
   const normalized = {}
-  fields.forEach(key => {
-    if (!Object.prototype.hasOwnProperty.call(source, key)) return
+  for (let i = 0; i < fields.length; i++) {
+    const key = fields[i]
+    if (!Object.prototype.hasOwnProperty.call(source, key)) continue
     const value = source[key]
-    if (IDENTIFIER_FIELDS.has(key) && value != null) {
-      if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) {
+    if (IDENTIFIER_FIELDS.has(key)) {
+      if (value != null && (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)))) {
         const identifier = String(value).trim()
         if (identifier) normalized[key] = identifier
       }
-    } else if (NUMERIC_FIELDS.has(key) && value != null) {
-      const numericValue = typeof value === 'number' ? value : (typeof value === 'string' && value.trim() ? Number(value) : NaN)
-      if (Number.isFinite(numericValue)) normalized[key] = key === '使用次数' ? Math.max(0, Math.trunc(numericValue)) : numericValue
-    } else if (key === '名称' && typeof value === 'string') normalized[key] = value.trim()
-    else normalized[key] = value
-  })
+    } else if (NUMERIC_FIELDS.has(key)) {
+      if (value != null) {
+        const numericValue = typeof value === 'number' ? value : (typeof value === 'string' && value.trim() ? Number(value) : NaN)
+        if (Number.isFinite(numericValue)) normalized[key] = key === '使用次数' ? Math.max(0, Math.trunc(numericValue)) : numericValue
+      }
+    } else if (key === '名称' && typeof value === 'string') {
+      normalized[key] = value.trim()
+    } else {
+      normalized[key] = value
+    }
+  }
   const result = Object.isFrozen(source) ? Object.freeze(normalized) : normalized
   return result
 }
@@ -245,7 +257,8 @@ export function sanitizeCollections(collections, { allowTransient = false } = {}
   const phrases = uniqueById(normalized.常用语.filter(item => (
     isValidEntity('phrase', item) && groupIds.has(entityId(item.所属分组编号))
   )))
-  return normalizeCollections({ 分类: categories, 分组: groups, 常用语: phrases })
+  const result = { 分类: categories, 分组: groups, 常用语: phrases }
+  return Object.isFrozen(collections) ? Object.freeze(result) : result
 }
 
 function uniqueById(items) {

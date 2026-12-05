@@ -23,13 +23,30 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
     }, [currentStep])
 
     useEffect(() => {
-        if (!step) return
+        if (!step) {
+            setTargetRect(null)
+            return undefined
+        }
+
+        let rafId = null
+        let scrolledForStep = false
+        let resizeObserver = null
+        let observedTarget = null
 
         const updatePosition = () => {
+            rafId = null
             const el = document.querySelector(step.selector)
             if (!el) {
+                setTargetRect(null)
                 console.warn(`Guide element not found: ${step.selector}`)
                 return
+            }
+
+            if (typeof ResizeObserver !== 'undefined' && observedTarget !== el) {
+                resizeObserver?.disconnect()
+                resizeObserver = new ResizeObserver(scheduleUpdate)
+                resizeObserver.observe(el)
+                observedTarget = el
             }
 
             const viewportW = window.innerWidth
@@ -39,28 +56,30 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
 
             // 为高亮区域增加少量留白，并把结果限制在当前视口内。
             const expandPadding = 4
-            let t = rect.top - expandPadding
-            let l = rect.left - expandPadding
-            let w = rect.width + (expandPadding * 2)
-            let h = rect.height + (expandPadding * 2)
+            let top = rect.top - expandPadding
+            let left = rect.left - expandPadding
+            let width = rect.width + (expandPadding * 2)
+            let height = rect.height + (expandPadding * 2)
 
             // 处理顶部和左侧越界；被裁掉的部分要从宽高里同步扣除。
-            if (t < 0) { h += t; t = 0 }
-            if (l < 0) { w += l; l = 0 }
+            if (top < 0) { height += top; top = 0 }
+            if (left < 0) { width += left; left = 0 }
 
             // 处理底部和右侧越界，保证遮罩计算不会产生负尺寸。
-            if (t + h > viewportH) { h = viewportH - t }
-            if (l + w > viewportW) { w = viewportW - l }
+            if (top + height > viewportH) { height = viewportH - top }
+            if (left + width > viewportW) { width = viewportW - left }
+            width = Math.max(0, width)
+            height = Math.max(0, height)
 
             const target = {
-                top: t,
-                left: l,
-                width: w,
-                height: h,
+                top,
+                left,
+                width,
+                height,
                 // 保存原始顶部位置，当前对象主要用于绘制四块遮罩区域。
                 originalTop: rect.top,
-                bottom: t + h,
-                right: l + w
+                bottom: top + height,
+                right: left + width
             }
             setTargetRect(target)
 
@@ -79,8 +98,8 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
             const padding = 2
 
             // 判断候选位置是否完整落在视口安全边距内。
-            const fits = (t, l, w, h) => {
-                return t >= padding && l >= padding && (t + h) <= (viewportH - padding) && (l + w) <= (viewportW - padding)
+            const fits = (tVal, lVal, wVal, hVal) => {
+                return tVal >= padding && lVal >= padding && (tVal + hVal) <= (viewportH - padding) && (lVal + wVal) <= (viewportW - padding)
             }
 
             // 计算四个候选方向。
@@ -148,7 +167,6 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
 
             // 选择策略：普通目标优先尝试下方、上方、右侧、左侧；
             // 对高度占比较大的目标优先尝试左右两侧，减少遮挡目标内容。
-
             const sequence = isHuge
                 ? [posRight, posLeft, posBottom, posTop]
                 : [posBottom, posTop, posRight, posLeft]
@@ -164,25 +182,21 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
             // 如果四个候选位置都无法完全容纳，则按可用空间选择一个方向，
             // 再做最终裁切；在空间允许时尽量避免覆盖被引导的目标。
             if (!found) {
-                // 根据目标四周的剩余空间选择兜底位置。
                 const spaceBottom = viewportH - target.bottom
                 const spaceTop = target.top
                 const spaceRight = viewportW - target.right
                 const spaceLeft = target.left
 
                 if (isHuge) {
-                    // 大目标优先选择左右两侧剩余空间较大的一侧。
                     if (spaceRight >= spaceLeft && spaceRight > 220) bestPos = posRight
                     else if (spaceLeft > 220) bestPos = posLeft
-                    else bestPos = posBottom // 两侧都不足时退回下方叠加。
+                    else bestPos = posBottom
                 } else {
-                    // 普通目标优先选择上下方剩余空间较大的一侧。
                     if (spaceBottom >= spaceTop && spaceBottom > 200) bestPos = posBottom
                     else if (spaceTop > 200) bestPos = posTop
                     else bestPos = posBottom
                 }
 
-                // 最后一次硬限制，防止提示框超出视口。
                 if (bestPos.top < padding) bestPos.top = padding
                 if (bestPos.left < padding) bestPos.left = padding
                 if (bestPos.top + tooltipH > viewportH - padding) bestPos.top = viewportH - padding - tooltipH
@@ -191,28 +205,37 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
 
             setTooltipPos(bestPos)
 
-            // 目标不在视口内时，滚动到适合阅读的位置。
-            if (!isHuge) {
-                // 高度很大的目标不主动滚动，避免用户视线突然跳动。
+            // 目标不在视口内时，每个步骤最多主动滚动一次，滚动过程中的位置变化由 scroll 监听实时跟随。
+            if (!isHuge && !scrolledForStep) {
                 const isInView = (
-                    target.top >= 0 &&
-                    target.left >= 0 &&
-                    target.bottom <= viewportH &&
-                    target.right <= viewportW
+                    rect.top >= 0 &&
+                    rect.left >= 0 &&
+                    rect.bottom <= viewportH &&
+                    rect.right <= viewportW
                 )
                 if (!isInView) {
+                    scrolledForStep = true
                     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
                 }
             }
         }
 
+        function scheduleUpdate() {
+            if (rafId !== null) return
+            rafId = requestAnimationFrame(updatePosition)
+        }
+
         // 首次计算立即执行，并在布局稳定后再补测一次。
         updatePosition()
-        const timer = setTimeout(updatePosition, 100)
-        window.addEventListener('resize', updatePosition)
+        const timer = setTimeout(scheduleUpdate, 100)
+        window.addEventListener('resize', scheduleUpdate)
+        window.addEventListener('scroll', scheduleUpdate, { capture: true, passive: true })
         return () => {
             clearTimeout(timer)
-            window.removeEventListener('resize', updatePosition)
+            if (rafId !== null) cancelAnimationFrame(rafId)
+            resizeObserver?.disconnect()
+            window.removeEventListener('resize', scheduleUpdate)
+            window.removeEventListener('scroll', scheduleUpdate, { capture: true })
         }
     }, [step, layoutVersion])
 
@@ -278,10 +301,7 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
 
     return (
         <React.Fragment>
-            {/* 1. 遮罩层：由四块区域组成，中间保留目标位置供用户点击。 */}
-            {/* 四块区域比整屏遮罩叠加阴影更容易精确控制点击穿透范围。 */}
-
-            {/* 2. 四块遮罩区域：仅目标区域不被遮挡。 */}
+            {/* 四块遮罩区域：仅目标区域不被遮挡。 */}
             <Box sx={{
                 position: 'fixed',
                 top: 0,
@@ -289,24 +309,23 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
                 right: 0,
                 bottom: 0,
                 zIndex: 10002,
-                pointerEvents: 'none', // 外层不拦截事件，具体遮罩块负责拦截。
+                pointerEvents: 'none',
             }}>
-                {/* 四块遮罩使用相同的定位和颜色规则。 */}
                 {[
-                    { // 上方区域。
+                    {
                         top: 0, left: 0, right: 0,
                         height: targetRect.top
                     },
-                    { // 下方区域。
+                    {
                         top: targetRect.top + targetRect.height, left: 0, right: 0,
                         bottom: 0
                     },
-                    { // 左侧区域。
+                    {
                         top: targetRect.top, left: 0,
                         width: targetRect.left,
                         height: targetRect.height
                     },
-                    { // 右侧区域。
+                    {
                         top: targetRect.top, left: targetRect.left + targetRect.width,
                         right: 0,
                         height: targetRect.height
@@ -318,7 +337,7 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
                         <Box key={i} sx={{
                             position: 'absolute',
                             bgcolor: `rgba(0, 0, 0, ${isDark ? 0.7 : 0.5})`,
-                            pointerEvents: 'auto', // 遮罩区域拦截点击。
+                            pointerEvents: 'auto',
                             transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                             ...pos
                         }} />
@@ -333,7 +352,7 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
                     width: targetRect.width,
                     height: targetRect.height,
                     borderRadius: '12px',
-                    border: '1px solid #E6B450', // 吉卜力风格的金色高亮边框。
+                    border: '1px solid #E6B450',
                     boxShadow: '0 0 20px rgba(230, 180, 80, 0.5)',
                     animation: 'pulse-guide 1s infinite',
                     transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -346,7 +365,7 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
                 }} />
             </Box>
 
-            {/* 3. 引导提示框。 */}
+            {/* 引导提示框。 */}
             {!isPreviewMode && (
                 <Fade in={true}>
                     <Paper
@@ -355,7 +374,7 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
                             position: 'fixed',
                             top: tooltipPos.top,
                             left: tooltipPos.left,
-                            width: 300, // 保持窄版宽度，便于在小视口内完整显示。
+                            width: 300,
                             maxWidth: '90vw',
                             zIndex: 10003,
                             p: 3,
@@ -363,7 +382,7 @@ export default function GuideOverlay({ steps, currentStep, onNext, onPrev, onCom
                             bgcolor: isDark ? '#2f3136' : '#fff',
                             color: isDark ? '#fff' : 'rgba(0,0,0,0.87)',
                             boxShadow: '0 12px 48px rgba(0,0,0,0.25)',
-                            transition: 'top 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), left 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)', // 使用带回弹效果的位移动画。
+                            transition: 'top 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), left 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)',
                             display: 'flex',
                             flexDirection: 'column'
                         }}>

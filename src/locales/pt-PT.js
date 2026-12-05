@@ -36,21 +36,21 @@ export default {
     "batchMovedToTop": "Itens selecionados movidos para o início",
     "batchMovedToBottom": "Itens selecionados movidos para o fim",
     "phraseCloned": "Frase duplicada",
-    "copiedToUncategorized": "Copiado para «Sem categoria»",
-    "movedToUncategorized": "Movido para «Sem categoria»",
+    "copiedToUncategorized": "Copiado para «Sem grupo»",
+    "movedToUncategorized": "Movido para «Sem grupo»",
     "phrasesCopiedToUncategorized": {
-      "one": "{count} frase copiada para «Sem categoria»",
-      "other": "{count} frases copiadas para «Sem categoria»"
+      "one": "{count} frase copiada para «Sem grupo»",
+      "other": "{count} frases copiadas para «Sem grupo»"
     },
     "phrasesMovedToUncategorized": {
-      "one": "{count} frase movida para «Sem categoria»",
-      "other": "{count} frases movidas para «Sem categoria»"
+      "one": "{count} frase movida para «Sem grupo»",
+      "other": "{count} frases movidas para «Sem grupo»"
     },
     "exportSuccess": "Exportação concluída",
     "exportFailed": "Não foi possível exportar: {error}",
     "importSuccess": "Importação concluída. Categorias: {categories}; frases: {phrases}",
     "importFailed": "Não foi possível importar: {error}",
-    "batchExportSuccess": "Exportação concluída. Categorias: {categories}; frases: {phrases}",
+    "batchExportSuccess": "Exportação concluída. Grupos: {groups}; frases: {phrases}",
     "iflytekImportSuccess": "Importação do método de introdução iFlytek concluída. Categorias: {categories}; frases: {phrases}",
     "iflytekExportSuccess": "Frases exportadas para o iFlytek",
     "guideCompleted": "Guia concluído. Os dados de demonstração foram removidos e os seus dados reais não foram alterados.",
@@ -132,7 +132,7 @@ export default {
   },
   "empty": {
     "noCategories": "Ainda não há categorias",
-    "quickJump": "Categoria: Categorias",
+    "quickJump": "Ir para um grupo",
     "noResults": "Sem resultados",
     "noPhrases": "Ainda não há frases",
     "noGroups": "Ainda não há grupos",
@@ -215,6 +215,7 @@ export default {
     "previewLines": "Linhas de pré-visualização: {count}",
     "aiModel": "Modelo de IA",
     "defaultAiModel": "Modelo predefinido",
+    "defaultAiModelWithCurrent": "Modelo predefinido (atual: {model})",
     "aiPrompts": "Instruções para a IA",
     "aiCategorizePrompt": "Categorização assistida por IA",
     "aiTitlePrompt": "Geração de títulos por IA",
@@ -400,7 +401,7 @@ export default {
       "phraseTitle": "👋 Bem-vindo!",
       "phraseContent": "Esta é uma frase de exemplo. Clique para copiar ou experimente arrastá-la.",
       "phraseTitle2": "⌨️ Atalhos de teclado",
-      "phraseContent2": "Selecione-me e prima Ctrl+C para copiar, Ctrl+D para duplicar ou Delete para eliminar.",
+      "phraseContent2": "Passe o rato sobre mim e prima Ctrl+C para copiar, Ctrl+D para duplicar ou Delete para eliminar.",
       "phraseTitle3": "🖱️ Arrastar e mover",
       "phraseContent3": "Prima e arraste para reordenar ou largue noutro grupo à esquerda."
     }

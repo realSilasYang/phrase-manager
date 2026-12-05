@@ -36,21 +36,21 @@ export default {
     "batchMovedToTop": "Ausgewählte Elemente an den Anfang verschoben",
     "batchMovedToBottom": "Ausgewählte Elemente ans Ende verschoben",
     "phraseCloned": "Textbaustein dupliziert",
-    "copiedToUncategorized": "Nach „Nicht kategorisiert“ kopiert",
-    "movedToUncategorized": "Nach „Nicht kategorisiert“ verschoben",
+    "copiedToUncategorized": "Nach „Ohne Gruppe“ kopiert",
+    "movedToUncategorized": "Nach „Ohne Gruppe“ verschoben",
     "phrasesCopiedToUncategorized": {
-      "one": "{count} Textbaustein nach „Nicht kategorisiert“ kopiert",
-      "other": "{count} Textbausteine nach „Nicht kategorisiert“ kopiert"
+      "one": "{count} Textbaustein nach „Ohne Gruppe“ kopiert",
+      "other": "{count} Textbausteine nach „Ohne Gruppe“ kopiert"
     },
     "phrasesMovedToUncategorized": {
-      "one": "{count} Textbaustein nach „Nicht kategorisiert“ verschoben",
-      "other": "{count} Textbausteine nach „Nicht kategorisiert“ verschoben"
+      "one": "{count} Textbaustein nach „Ohne Gruppe“ verschoben",
+      "other": "{count} Textbausteine nach „Ohne Gruppe“ verschoben"
     },
     "exportSuccess": "Export abgeschlossen",
     "exportFailed": "Export fehlgeschlagen: {error}",
     "importSuccess": "Import abgeschlossen. Kategorien: {categories}; Textbausteine: {phrases}",
     "importFailed": "Import fehlgeschlagen: {error}",
-    "batchExportSuccess": "Export abgeschlossen. Kategorien: {categories}; Textbausteine: {phrases}",
+    "batchExportSuccess": "Export abgeschlossen. Gruppen: {groups}; Textbausteine: {phrases}",
     "iflytekImportSuccess": "Import aus der iFlytek-Eingabemethode abgeschlossen. Kategorien: {categories}; Textbausteine: {phrases}",
     "iflytekExportSuccess": "Textbausteine für iFlytek exportiert",
     "guideCompleted": "Einführung abgeschlossen. Die Beispieldaten wurden entfernt; Ihre echten Daten blieben unverändert.",
@@ -132,7 +132,7 @@ export default {
   },
   "empty": {
     "noCategories": "Noch keine Kategorien",
-    "quickJump": "Kategorie: Kategorien",
+    "quickJump": "Zur Gruppe springen",
     "noResults": "Keine Treffer",
     "noPhrases": "Noch keine Textbausteine",
     "noGroups": "Noch keine Gruppen",
@@ -215,6 +215,7 @@ export default {
     "previewLines": "Vorschauzeilen der Karten: {count}",
     "aiModel": "KI-Modell",
     "defaultAiModel": "Standardmodell",
+    "defaultAiModelWithCurrent": "Standardmodell (aktuell: {model})",
     "aiPrompts": "KI-Anweisungen",
     "aiCategorizePrompt": "KI-gestützte Kategorisierung",
     "aiTitlePrompt": "KI-Titelerstellung",
@@ -400,7 +401,7 @@ export default {
       "phraseTitle": "👋 Willkommen!",
       "phraseContent": "Dies ist ein Beispieltextbaustein. Klicken Sie zum Kopieren oder probieren Sie das Ziehen aus.",
       "phraseTitle2": "⌨️ Tastenkürzel",
-      "phraseContent2": "Wählen Sie mich aus und drücken Sie Strg+C zum Kopieren, Strg+D zum Duplizieren oder Entf zum Löschen.",
+      "phraseContent2": "Zeigen Sie auf mich und drücken Sie Strg+C zum Kopieren, Strg+D zum Duplizieren oder Entf zum Löschen.",
       "phraseTitle3": "🖱️ Ziehen und verschieben",
       "phraseContent3": "Zum Sortieren gedrückt halten oder in eine andere Gruppe links ziehen."
     }

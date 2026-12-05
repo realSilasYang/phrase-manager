@@ -52,14 +52,26 @@ function duplicateKey(categoryName, groupName, title, content) {
   return [categoryName, groupName, title, content].map(normalize).join('\u0001')
 }
 
+function isTransientEntity(entity) {
+  return Boolean(entity?.是否新建 || entity?.是否引导演示)
+}
+
 function countDuplicates(preview, current) {
-  const categories = new Map((current.分类 || []).map(category => [String(category.编号), category]))
-  const groups = new Map((current.分组 || []).map(group => [String(group.编号), group]))
-  const known = new Set((current.常用语 || []).map(phrase => {
+  const categories = new Map((current.分类 || [])
+    .filter(category => !isTransientEntity(category))
+    .map(category => [String(category.编号), category]))
+  const groups = new Map((current.分组 || [])
+    .filter(group => !isTransientEntity(group) && categories.has(String(group.所属分类编号)))
+    .map(group => [String(group.编号), group]))
+  const known = new Set()
+  ;(current.常用语 || []).forEach(phrase => {
+    if (isTransientEntity(phrase)) return
     const group = groups.get(String(phrase.所属分组编号))
-    const category = group ? categories.get(String(group.所属分类编号)) : null
-    return duplicateKey(category?.名称, group?.名称, phrase.标题, phrase.内容)
-  }))
+    if (!group) return
+    const category = categories.get(String(group.所属分类编号))
+    if (!category) return
+    known.add(duplicateKey(category.名称, group.名称, phrase.标题, phrase.内容))
+  })
   const previewCategories = new Map(preview.分类.map(category => [String(category.来源编号), category]))
   const previewGroups = new Map(preview.分组.map(group => [String(group.来源编号), group]))
   let duplicates = 0
@@ -245,24 +257,49 @@ export function applyImportPreview(preview, current, strategy, generateId) {
   // 导入发生在界面仍可能持有未保存草稿时；先按完整图清理输入，
   // 保留瞬态条目及其有效父子关系，避免导入覆盖正在编辑的内容。
   const currentCollections = sanitizeCollections(current, { allowTransient: true })
-  const transientCategories = currentCollections.分类.filter(item => item.是否新建 || item.是否引导演示)
-  const transientCategoryIds = new Set(transientCategories.map(item => String(item.编号)))
-  const transientGroups = currentCollections.分组.filter(item => (
-    (item.是否新建 || item.是否引导演示) && transientCategoryIds.has(String(item.所属分类编号))
-  ))
-  const transientGroupIds = new Set(transientGroups.map(item => String(item.编号)))
-  const transientPhrases = currentCollections.常用语.filter(item => (
-    (item.是否新建 || item.是否引导演示) && transientGroupIds.has(String(item.所属分组编号))
-  ))
-  const nextCategories = overwrite ? [...transientCategories] : [...currentCollections.分类]
-  const nextGroups = overwrite ? [...transientGroups] : [...currentCollections.分组]
-  const nextPhrases = overwrite ? [...transientPhrases] : [...currentCollections.常用语]
+  const currentCategoryById = new Map(currentCollections.分类.map(item => [String(item.编号), item]))
+  const currentGroupById = new Map(currentCollections.分组.map(item => [String(item.编号), item]))
+  const retainedCategoryIds = new Set()
+  const retainedGroupIds = new Set()
+  const retainedPhrases = []
+  if (overwrite) {
+    currentCollections.分类.forEach(item => {
+      if (isTransientEntity(item)) retainedCategoryIds.add(String(item.编号))
+    })
+    currentCollections.分组.forEach(item => {
+      if (!isTransientEntity(item)) return
+      const categoryId = String(item.所属分类编号)
+      if (!currentCategoryById.has(categoryId)) return
+      retainedCategoryIds.add(categoryId)
+      retainedGroupIds.add(String(item.编号))
+    })
+    currentCollections.常用语.forEach(item => {
+      if (!isTransientEntity(item)) return
+      const groupId = String(item.所属分组编号)
+      const group = currentGroupById.get(groupId)
+      const categoryId = group ? String(group.所属分类编号) : ''
+      if (!group || !currentCategoryById.has(categoryId)) return
+      retainedCategoryIds.add(categoryId)
+      retainedGroupIds.add(groupId)
+      retainedPhrases.push(item)
+    })
+  }
+  const nextCategories = overwrite
+    ? currentCollections.分类.filter(item => retainedCategoryIds.has(String(item.编号)))
+    : [...currentCollections.分类]
+  const nextGroups = overwrite
+    ? currentCollections.分组.filter(item => retainedGroupIds.has(String(item.编号)))
+    : [...currentCollections.分组]
+  const nextPhrases = overwrite ? retainedPhrases : [...currentCollections.常用语]
   const categoryMap = new Map()
   const groupMap = new Map()
-  const usedCategoryNames = new Set(nextCategories.map(category => normalize(category.名称)))
+  const usedCategoryNames = new Set()
   const categoryByName = new Map()
   nextCategories.forEach(category => {
+    if (isTransientEntity(category)) return
     const name = normalize(category.名称)
+    if (!name) return
+    usedCategoryNames.add(name)
     if (!categoryByName.has(name)) categoryByName.set(name, category)
   })
   const groupByCategoryAndName = new Map()
@@ -270,9 +307,14 @@ export function applyImportPreview(preview, current, strategy, generateId) {
   const groupCountByCategory = new Map()
   nextGroups.forEach(group => {
     const categoryId = group.所属分类编号
+    groupCountByCategory.set(categoryId, (groupCountByCategory.get(categoryId) || 0) + 1)
+    if (isTransientEntity(group)) return
+    const parent = currentCategoryById.get(String(categoryId))
+    if (parent && isTransientEntity(parent)) return
     let byName = groupByCategoryAndName.get(categoryId)
     if (!byName) { byName = new Map(); groupByCategoryAndName.set(categoryId, byName) }
     const name = normalize(group.名称)
+    if (!name) return
     if (!byName.has(name)) byName.set(name, group)
     let usedNames = usedGroupNamesByCategory.get(categoryId)
     if (!usedNames) {
@@ -280,7 +322,6 @@ export function applyImportPreview(preview, current, strategy, generateId) {
       usedGroupNamesByCategory.set(categoryId, usedNames)
     }
     usedNames.add(name)
-    groupCountByCategory.set(categoryId, (groupCountByCategory.get(categoryId) || 0) + 1)
   })
   const phraseCountByGroup = new Map()
   nextPhrases.forEach(phrase => phraseCountByGroup.set(phrase.所属分组编号, (phraseCountByGroup.get(phrase.所属分组编号) || 0) + 1))
@@ -291,14 +332,15 @@ export function applyImportPreview(preview, current, strategy, generateId) {
 
   preview.分类.forEach(category => {
     const normalizedName = normalize(category.名称)
-    const existing = !overwrite && !keepCopies ? categoryByName.get(normalizedName) : null
+    const existing = !keepCopies ? categoryByName.get(normalizedName) : null
     const id = existing?.编号 || generateId()
     categoryMap.set(String(category.来源编号), id)
     if (!existing) {
-      const name = keepCopies ? uniqueName(category.名称, usedCategoryNames) : category.名称
+      const name = keepCopies ? uniqueName(normalizedName, usedCategoryNames) : normalizedName
+      usedCategoryNames.add(name)
       const nextCategory = { 编号: id, 名称: name, 排序: nextCategories.length, 创建时间: category.创建时间 || now }
       nextCategories.push(nextCategory)
-      if (!categoryByName.has(normalize(name))) categoryByName.set(normalize(name), nextCategory)
+      if (!categoryByName.has(name)) categoryByName.set(name, nextCategory)
       importedCategories++
     }
   })
@@ -309,20 +351,18 @@ export function applyImportPreview(preview, current, strategy, generateId) {
     let groupsByName = groupByCategoryAndName.get(categoryId)
     if (!groupsByName) { groupsByName = new Map(); groupByCategoryAndName.set(categoryId, groupsByName) }
     const normalizedName = normalize(group.名称)
-    const existing = !overwrite && !keepCopies ? groupsByName.get(normalizedName) : null
+    const existing = !keepCopies ? groupsByName.get(normalizedName) : null
     const id = existing?.编号 || generateId()
     groupMap.set(String(group.来源编号), id)
     if (!existing) {
       const order = groupCountByCategory.get(categoryId) || 0
-      let name = normalize(group.名称)
-      if (keepCopies) {
-        let usedNames = usedGroupNamesByCategory.get(categoryId)
-        if (!usedNames) {
-          usedNames = new Set()
-          usedGroupNamesByCategory.set(categoryId, usedNames)
-        }
-        name = uniqueName(name, usedNames)
+      let usedNames = usedGroupNamesByCategory.get(categoryId)
+      if (!usedNames) {
+        usedNames = new Set()
+        usedGroupNamesByCategory.set(categoryId, usedNames)
       }
+      const name = keepCopies ? uniqueName(normalizedName, usedNames) : normalizedName
+      usedNames.add(name)
       const nextGroup = { 编号: id, 名称: name, 所属分类编号: categoryId, 排序: order, 创建时间: group.创建时间 || now }
       nextGroups.push(nextGroup)
       groupCountByCategory.set(categoryId, order + 1)
@@ -332,7 +372,11 @@ export function applyImportPreview(preview, current, strategy, generateId) {
     }
   })
 
-  const knownPhrases = new Set(nextPhrases.map(phrase => `${phrase.所属分组编号}\u0001${normalize(phrase.标题)}\u0001${normalize(phrase.内容)}`))
+  const knownPhrases = new Set(
+    nextPhrases
+      .filter(phrase => !isTransientEntity(phrase))
+      .map(phrase => `${phrase.所属分组编号}\u0001${normalize(phrase.标题)}\u0001${normalize(phrase.内容)}`)
+  )
   preview.常用语.forEach(phrase => {
     const groupId = groupMap.get(String(phrase.所属分组来源编号))
     if (!groupId) return

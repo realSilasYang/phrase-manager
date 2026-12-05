@@ -36,21 +36,21 @@ export default {
     "batchMovedToTop": "Los elementos seleccionados se han movido al principio",
     "batchMovedToBottom": "Los elementos seleccionados se han movido al final",
     "phraseCloned": "Frase duplicada",
-    "copiedToUncategorized": "Copiado a «Sin categoría»",
-    "movedToUncategorized": "Movido a «Sin categoría»",
+    "copiedToUncategorized": "Copiado a «Sin grupo»",
+    "movedToUncategorized": "Movido a «Sin grupo»",
     "phrasesCopiedToUncategorized": {
-      "one": "Se ha copiado {count} frase a «Sin categoría»",
-      "other": "Se han copiado {count} frases a «Sin categoría»"
+      "one": "Se ha copiado {count} frase a «Sin grupo»",
+      "other": "Se han copiado {count} frases a «Sin grupo»"
     },
     "phrasesMovedToUncategorized": {
-      "one": "Se ha movido {count} frase a «Sin categoría»",
-      "other": "Se han movido {count} frases a «Sin categoría»"
+      "one": "Se ha movido {count} frase a «Sin grupo»",
+      "other": "Se han movido {count} frases a «Sin grupo»"
     },
     "exportSuccess": "Exportación completada",
     "exportFailed": "No se ha podido exportar: {error}",
     "importSuccess": "Importación completada. Categorías: {categories}; frases: {phrases}",
     "importFailed": "No se ha podido importar: {error}",
-    "batchExportSuccess": "Exportación completada. Categorías: {categories}; frases: {phrases}",
+    "batchExportSuccess": "Exportación completada. Grupos: {groups}; frases: {phrases}",
     "iflytekImportSuccess": "Importación desde el método de entrada iFlytek completada. Categorías: {categories}; frases: {phrases}",
     "iflytekExportSuccess": "Frases exportadas para iFlytek",
     "guideCompleted": "Has terminado el tutorial. Los datos de ejemplo se han eliminado y tus datos reales no se han modificado.",
@@ -132,7 +132,7 @@ export default {
   },
   "empty": {
     "noCategories": "Todavía no hay categorías",
-    "quickJump": "Categoría: Categorías",
+    "quickJump": "Ir a un grupo",
     "noResults": "No hay coincidencias",
     "noPhrases": "Todavía no hay frases",
     "noGroups": "Todavía no hay grupos",
@@ -215,6 +215,7 @@ export default {
     "previewLines": "Líneas de vista previa: {count}",
     "aiModel": "Modelo de IA",
     "defaultAiModel": "Modelo predeterminado",
+    "defaultAiModelWithCurrent": "Modelo predeterminado (actual: {model})",
     "aiPrompts": "Instrucciones para la IA",
     "aiCategorizePrompt": "Clasificación asistida por IA",
     "aiTitlePrompt": "Generación de títulos por IA",
@@ -400,7 +401,7 @@ export default {
       "phraseTitle": "👋 ¡Te damos la bienvenida!",
       "phraseContent": "Esta es una frase de ejemplo. Haz clic para copiarla o prueba a arrastrarla.",
       "phraseTitle2": "⌨️ Atajos de teclado",
-      "phraseContent2": "Seleccióname y pulsa Ctrl+C para copiar, Ctrl+D para duplicar o Supr para eliminar.",
+      "phraseContent2": "Coloca el puntero sobre mí y pulsa Ctrl+C para copiar, Ctrl+D para duplicar o Supr para eliminar.",
       "phraseTitle3": "🖱️ Arrastrar y mover",
       "phraseContent3": "Mantén pulsada y arrástrame para reordenar o suéltame en otro grupo de la izquierda."
     }

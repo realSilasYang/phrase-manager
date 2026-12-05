@@ -9,7 +9,7 @@ const memoryDbStorage = {
 
 function nativeApi() {
   if (typeof window !== 'undefined' && window.utools) return window.utools
-  if (typeof utools !== 'undefined') return utools
+  if (typeof globalThis !== 'undefined' && globalThis.utools) return globalThis.utools
   return null
 }
 
@@ -27,7 +27,7 @@ function downloadBlob(content, filename, type = 'application/octet-stream') {
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function pickBrowserFile(accept) {
@@ -99,18 +99,41 @@ export const host = {
     }
   },
 
+  isDarkColors() {
+    const api = nativeApi()
+    if (typeof api?.isDarkColors === 'function') {
+      try {
+        return Boolean(api.isDarkColors())
+      } catch {
+        // 回退到系统媒体查询。
+      }
+    }
+    return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+  },
+
   ai(options, onChunk) {
     const api = nativeApi()
-    if (!api?.ai) {
+    if (typeof api?.ai !== 'function') {
       const error = serviceError('ai.errorUnavailable')
       error.code = 'AI_UNAVAILABLE'
       return Promise.reject(error)
     }
-    return api.ai(options, onChunk)
+    try {
+      const operation = api.ai(options, onChunk)
+      return operation && typeof operation.then === 'function' ? operation : Promise.resolve(operation)
+    } catch (error) {
+      return Promise.reject(error)
+    }
   },
 
   allAiModels() {
-    return nativeApi()?.allAiModels?.() || Promise.resolve([])
+    const api = nativeApi()
+    if (typeof api?.allAiModels !== 'function') return Promise.resolve([])
+    try {
+      return Promise.resolve(api.allAiModels())
+    } catch (error) {
+      return Promise.reject(error)
+    }
   },
 
   openAiModelsSettings() {
@@ -126,7 +149,7 @@ export const host = {
 
   openExternal(url) {
     const target = String(url || '').trim()
-    if (!target) return false
+    if (!target || !/^https?:\/\//i.test(target)) return false
 
     const api = nativeApi()
     if (typeof api?.shellOpenExternal === 'function') {
@@ -180,19 +203,9 @@ export const host = {
   async pickFile({ extensions = ['json'], accept, title, filterName } = {}) {
     const api = nativeApi()
     if (!api?.showOpenDialog) return pickBrowserFile(accept || extensions.map(ext => `.${ext}`).join(','))
-    const filePaths = api.showOpenDialog({
-      ...(title ? { title } : {}),
-      filters: [{ name: filterName || extensions.map(ext => ext.toUpperCase()).join(', '), extensions }],
-      properties: ['openFile']
-    })
-    if (!filePaths?.[0]) return null
     const services = preloadServices()
-    const raw = services?.readFileBuffer
-      ? services.readFileBuffer(filePaths[0])
-      : services?.readFile?.(filePaths[0])
-    if (raw == null) throw serviceError('error.fileReadUnavailable')
-    const buffer = typeof raw === 'string' ? new TextEncoder().encode(raw) : new Uint8Array(raw)
-    return { name: String(filePaths[0]).split(/[\\/]/).pop(), path: filePaths[0], buffer }
+    if (typeof services?.pickImportFile !== 'function') throw serviceError('error.fileReadUnavailable')
+    return services.pickImportFile({ extensions, title, filterName })
   },
 
   async saveFile({ content, filename, title, filterName, extensions = ['json'], encoding = 'utf-8', type = 'application/json' }) {
@@ -201,20 +214,9 @@ export const host = {
       downloadBlob(content, filename, type)
       return true
     }
-    const filePath = api.showSaveDialog({
-      ...(title ? { title } : {}),
-      defaultPath: filename,
-      filters: [{ name: filterName || extensions.map(ext => ext.toUpperCase()).join(', '), extensions }]
-    })
-    if (!filePath) {
-      api.showMainWindow?.()
-      return false
-    }
     const services = preloadServices()
-    if (!services?.writeFile) throw serviceError('error.fileWriteUnavailable')
-    services.writeFile(filePath, content, encoding)
-    api.showMainWindow?.()
-    return true
+    if (typeof services?.saveExportFile !== 'function') throw serviceError('error.fileWriteUnavailable')
+    return services.saveExportFile({ content, filename, title, filterName, extensions, encoding })
   }
 }
 

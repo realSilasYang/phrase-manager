@@ -36,21 +36,21 @@ export default {
     "batchMovedToTop": "Selected items moved to the top",
     "batchMovedToBottom": "Selected items moved to the bottom",
     "phraseCloned": "Phrase duplicated",
-    "copiedToUncategorized": "Copied to “Uncategorized”",
-    "movedToUncategorized": "Moved to “Uncategorized”",
+    "copiedToUncategorized": "Copied to “Ungrouped”",
+    "movedToUncategorized": "Moved to “Ungrouped”",
     "phrasesCopiedToUncategorized": {
-      "one": "{count} phrase copied to “Uncategorized”",
-      "other": "{count} phrases copied to “Uncategorized”"
+      "one": "{count} phrase copied to “Ungrouped”",
+      "other": "{count} phrases copied to “Ungrouped”"
     },
     "phrasesMovedToUncategorized": {
-      "one": "{count} phrase moved to “Uncategorized”",
-      "other": "{count} phrases moved to “Uncategorized”"
+      "one": "{count} phrase moved to “Ungrouped”",
+      "other": "{count} phrases moved to “Ungrouped”"
     },
     "exportSuccess": "Export complete",
     "exportFailed": "Export failed: {error}",
     "importSuccess": "Import complete. Categories: {categories}; phrases: {phrases}",
     "importFailed": "Import failed: {error}",
-    "batchExportSuccess": "Export complete. Categories: {categories}; phrases: {phrases}",
+    "batchExportSuccess": "Export complete. Groups: {groups}; phrases: {phrases}",
     "iflytekImportSuccess": "iFlytek import complete. Categories: {categories}; phrases: {phrases}",
     "iflytekExportSuccess": "Exported as iFlytek phrases",
     "guideCompleted": "Tutorial complete. The sample data was cleared, and your real data was not changed.",
@@ -132,7 +132,7 @@ export default {
   },
   "empty": {
     "noCategories": "No categories yet",
-    "quickJump": "Category: Categories",
+    "quickJump": "Jump to group",
     "noResults": "No matches",
     "noPhrases": "No phrases yet",
     "noGroups": "No groups yet",
@@ -215,6 +215,7 @@ export default {
     "previewLines": "Card preview lines: {count}",
     "aiModel": "AI model",
     "defaultAiModel": "Default model",
+    "defaultAiModelWithCurrent": "Default model (current: {model})",
     "aiPrompts": "AI prompts",
     "aiCategorizePrompt": "AI-assisted categorization",
     "aiTitlePrompt": "AI title generation",
@@ -400,7 +401,7 @@ export default {
       "phraseTitle": "👋 Welcome!",
       "phraseContent": "This is a sample phrase. Click it to copy, or try dragging it.",
       "phraseTitle2": "⌨️ Keyboard shortcuts",
-      "phraseContent2": "Select me, then press Ctrl+C to copy, Ctrl+D to duplicate, or Delete to remove.",
+      "phraseContent2": "Hover over me, then press Ctrl+C to copy, Ctrl+D to duplicate, or Delete to remove.",
       "phraseTitle3": "🖱️ Drag and move",
       "phraseContent3": "Press and drag me to reorder, or drop me on another group on the left."
     }

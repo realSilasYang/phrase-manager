@@ -36,21 +36,21 @@ export default {
     "batchMovedToTop": "Éléments sélectionnés déplacés en haut",
     "batchMovedToBottom": "Éléments sélectionnés déplacés en bas",
     "phraseCloned": "Phrase dupliquée",
-    "copiedToUncategorized": "Copié dans « Sans catégorie »",
-    "movedToUncategorized": "Déplacé dans « Sans catégorie »",
+    "copiedToUncategorized": "Copié dans « Sans groupe »",
+    "movedToUncategorized": "Déplacé dans « Sans groupe »",
     "phrasesCopiedToUncategorized": {
-      "one": "{count} phrase copiée dans « Sans catégorie »",
-      "other": "{count} phrases copiées dans « Sans catégorie »"
+      "one": "{count} phrase copiée dans « Sans groupe »",
+      "other": "{count} phrases copiées dans « Sans groupe »"
     },
     "phrasesMovedToUncategorized": {
-      "one": "{count} phrase déplacée dans « Sans catégorie »",
-      "other": "{count} phrases déplacées dans « Sans catégorie »"
+      "one": "{count} phrase déplacée dans « Sans groupe »",
+      "other": "{count} phrases déplacées dans « Sans groupe »"
     },
     "exportSuccess": "Exportation terminée",
     "exportFailed": "Échec de l’exportation : {error}",
     "importSuccess": "Importation terminée. Catégories : {categories} ; phrases : {phrases}",
     "importFailed": "Échec de l’importation : {error}",
-    "batchExportSuccess": "Exportation terminée. Catégories : {categories} ; phrases : {phrases}",
+    "batchExportSuccess": "Exportation terminée. Groupes : {groups} ; phrases : {phrases}",
     "iflytekImportSuccess": "Importation depuis la méthode de saisie iFlytek terminée. Catégories : {categories} ; phrases : {phrases}",
     "iflytekExportSuccess": "Phrases exportées pour iFlytek",
     "guideCompleted": "Tutoriel terminé. Les données de démonstration ont été effacées et vos données réelles n’ont pas été modifiées.",
@@ -132,7 +132,7 @@ export default {
   },
   "empty": {
     "noCategories": "Aucune catégorie pour le moment",
-    "quickJump": "Catégorie: Catégories",
+    "quickJump": "Accéder à un groupe",
     "noResults": "Aucun résultat",
     "noPhrases": "Aucune phrase pour le moment",
     "noGroups": "Aucun groupe pour le moment",
@@ -215,6 +215,7 @@ export default {
     "previewLines": "Lignes d’aperçu des cartes : {count}",
     "aiModel": "Modèle d’IA",
     "defaultAiModel": "Modèle par défaut",
+    "defaultAiModelWithCurrent": "Modèle par défaut (actuel : {model})",
     "aiPrompts": "Instructions pour l’IA",
     "aiCategorizePrompt": "Classement assisté par l’IA",
     "aiTitlePrompt": "Génération de titre par l’IA",
@@ -400,7 +401,7 @@ export default {
       "phraseTitle": "👋 Bienvenue !",
       "phraseContent": "Voici une phrase d’exemple. Cliquez pour la copier ou essayez de la faire glisser.",
       "phraseTitle2": "⌨️ Raccourcis clavier",
-      "phraseContent2": "Sélectionnez-moi, puis appuyez sur Ctrl+C pour copier, Ctrl+D pour dupliquer ou Suppr pour supprimer.",
+      "phraseContent2": "Survolez-moi, puis appuyez sur Ctrl+C pour copier, Ctrl+D pour dupliquer ou Suppr pour supprimer.",
       "phraseTitle3": "🖱️ Glisser et déplacer",
       "phraseContent3": "Maintenez-moi et faites-moi glisser pour réorganiser, ou déposez-moi dans un autre groupe à gauche."
     }

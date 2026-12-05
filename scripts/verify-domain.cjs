@@ -23,6 +23,8 @@ const importer = require(path.join(sourceRoot, 'services/importer.js'))
 const indexes = require(path.join(sourceRoot, 'services/libraryIndexes.js'))
 const dynamic = require(path.join(sourceRoot, 'services/dynamicFeature.js'))
 const sync = require(path.join(sourceRoot, 'services/librarySync.js'))
+const { sortPhrases } = require(path.join(sourceRoot, 'utils/sortHelpers.js'))
+const locales = require(path.join(sourceRoot, 'locales/index.js'))
 
 const category = { 编号: 'category-1', 名称: 'Work', 排序: 0, 创建时间: 1 }
 const group = { 编号: 'group-1', 名称: 'Replies', 所属分类编号: 'category-1', 排序: 0, 创建时间: 1 }
@@ -155,4 +157,65 @@ assert.equal(syncedWithDraft.分类.some(item => item.编号 === transientCatego
 assert.equal(syncedWithDraft.分组.some(item => item.编号 === transientGroup.编号), true)
 assert.equal(syncedWithDraft.常用语.some(item => item.编号 === transientPhrase.编号), true)
 
-console.log('Domain verification passed: canonical graph, persistence, AI import, sync, indexes, and dynamic commands')
+// Identifier normalization must strip empty/null IDs regardless of extra keys (fast-path vs slow-path parity).
+assert.equal(domain.normalizeCategory({ 编号: '', 名称: 'Work' }).编号, undefined)
+assert.equal(domain.normalizeCategory({ 编号: null, 名称: 'Work' }).编号, undefined)
+
+// Merge import must not attach imported items under same-named transient drafts that would be stripped on persistence.
+const sameNamedTransient = {
+  分类: [{ 编号: 'new-category-work', 名称: 'Work', 是否新建: true }],
+  分组: [{ 编号: 'new-group-replies', 名称: 'Replies', 所属分类编号: 'new-category-work', 是否新建: true }],
+  常用语: []
+}
+const mergedAlongsideTransient = importer.applyImportPreview(preview, sameNamedTransient, 'merge', (() => {
+  let index = 0
+  return () => `persisted-import-${++index}`
+})())
+const persistedAfterMerge = domain.toPersistableCollections(mergedAlongsideTransient.集合)
+assert.equal(persistedAfterMerge.分类.length, 1)
+assert.equal(persistedAfterMerge.分组.length, 1)
+assert.equal(persistedAfterMerge.常用语.length, 1)
+
+// Overwrite import must retain persisted ancestor category/group when preserving a transient draft phrase.
+const draftPhraseUnderPersistedGroup = {
+  分类: [category],
+  分组: [group],
+  常用语: [phrase, { 编号: 'draft-under-persisted', 标题: 'Unsaved', 内容: 'Keep me', 所属分组编号: 'group-1', 是否新建: true }]
+}
+const unrelatedPreview = importer.prepareAiImportPreview(JSON.stringify({
+  分类: [{ 名称: 'Other', 分组: [{ 名称: 'Misc', 常用语: [{ 标题: 'Note', 内容: 'Body' }] }] }]
+}), 'other.json', draftPhraseUnderPersistedGroup)
+const overwrittenWithPersistedAncestors = importer.applyImportPreview(unrelatedPreview, draftPhraseUnderPersistedGroup, 'overwrite', (() => {
+  let index = 0
+  return () => `overwrite-ancestors-${++index}`
+})())
+assert.equal(overwrittenWithPersistedAncestors.集合.常用语.some(item => item.编号 === 'draft-under-persisted'), true)
+assert.equal(overwrittenWithPersistedAncestors.集合.分组.some(item => item.编号 === 'group-1'), true)
+assert.equal(overwrittenWithPersistedAncestors.集合.分类.some(item => item.编号 === 'category-1'), true)
+
+// Overwrite import must deduplicate/merge identical category and group names within the same preview.
+const duplicatePreview = importer.prepareAiImportPreview(JSON.stringify({
+  分类: [
+    { 名称: 'DupCat', 分组: [{ 名称: 'DupGroup', 常用语: [{ 标题: 'A', 内容: '1' }] }] },
+    { 名称: 'DupCat', 分组: [{ 名称: 'DupGroup', 常用语: [{ 标题: 'B', 内容: '2' }] }] }
+  ]
+}), 'dup.json', collections)
+const overwrittenDedup = importer.applyImportPreview(duplicatePreview, collections, 'overwrite', (() => {
+  let index = 0
+  return () => `overwrite-dedup-${++index}`
+})())
+assert.equal(overwrittenDedup.集合.分类.length, 1)
+assert.equal(overwrittenDedup.集合.分组.length, 1)
+assert.equal(overwrittenDedup.集合.常用语.length, 2)
+
+// sortPhrases must apply natural numeric collation and deterministic order tie-breaking.
+assert.equal(sortPhrases({ 标题: 'Item 2', 排序: 0 }, { 标题: 'Item 10', 排序: 1 }, 'title-asc', 'en') < 0, true)
+assert.equal(sortPhrases({ 使用次数: 5, 排序: 2 }, { 使用次数: 5, 排序: 1 }, 'usage-desc', 'zh-CN') > 0, true)
+
+// Locale getter and cached path lookup parity.
+locales.setLocale('en')
+assert.equal(locales.getLocale(), 'en')
+assert.equal(locales.t('snackbar.batchExportSuccess', { groups: 2, phrases: 5 }), 'Export complete. Groups: 2; phrases: 5')
+locales.setLocale('zh-CN')
+
+console.log('Domain verification passed: canonical graph, persistence, AI import, sync, indexes, sorting, and dynamic commands')

@@ -5,18 +5,26 @@ let rectangleShape = null
 let confettiApi = null
 let confettiLoading = null
 
+const CONFETTI_COLORS = ['#fce18a', '#009688', '#f4306d', '#b48def', '#95FF82', '#FF9800']
+
 function loadConfetti() {
     if (confettiApi) return Promise.resolve(confettiApi)
     if (!confettiLoading) {
         confettiLoading = import(/* webpackChunkName: "canvas-confetti" */ 'canvas-confetti').then(module => {
             confettiApi = module.default
             return confettiApi
+        }).catch(error => {
+            confettiLoading = null
+            throw error
         })
     }
     return confettiLoading
 }
 
 export function triggerConfetti({ zIndex = 100 } = {}) {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+        return
+    }
     const duration = 800 // 持续 0.8 秒
     const now = Date.now()
 
@@ -40,15 +48,13 @@ function startConfetti(confetti) {
     if (confettiFrame !== null) return
     confettiEnd = Math.max(confettiEnd, Date.now() + 200)
 
-    // 颜色: #fce18a, #009688, #f4306d, #b48def, #95FF82, #FF9800
-    const colors = ['#fce18a', '#009688', '#f4306d', '#b48def', '#95FF82', '#FF9800']
-
     // 形状：正方形、圆形和长方形（长宽比例为 0.2）。
     if (!rectangleShape) {
         rectangleShape = confetti.shapeFromPath({
             path: 'M0 0 L10 0 L10 2 L0 2 Z'
         })
     }
+    const shapes = ['square', 'circle', rectangleShape]
 
     ;(function frame() {
         const now = Date.now()
@@ -58,9 +64,6 @@ function startConfetti(confetti) {
             return
         }
 
-        // 随机打乱颜色数组以确保全部用上且分布随机
-        const shuffledColors = [...colors].sort(() => Math.random() - 0.5)
-
         // 发射源 A：从顶部向下散射。
         confetti({
             particleCount: 2,
@@ -69,8 +72,8 @@ function startConfetti(confetti) {
             origin: { x: Math.random(), y: 0 },
             startVelocity: Math.random() * 15,
             decay: 0.9,
-            colors: shuffledColors,
-            shapes: ['square', 'circle', rectangleShape],
+            colors: CONFETTI_COLORS,
+            shapes,
             zIndex: confettiZIndex,
             scalar: 1,
             ticks: 70 // 淡出速度
@@ -84,8 +87,8 @@ function startConfetti(confetti) {
             origin: { x: 0, y: 1 },
             startVelocity: 20 + Math.random() * 20,
             decay: 0.9,
-            colors: shuffledColors,
-            shapes: ['square', 'circle', rectangleShape],
+            colors: CONFETTI_COLORS,
+            shapes,
             zIndex: confettiZIndex,
             scalar: 1,
             ticks: 70
@@ -99,8 +102,8 @@ function startConfetti(confetti) {
             origin: { x: 1, y: 1 },
             startVelocity: 20 + Math.random() * 20,
             decay: 0.9,
-            colors: shuffledColors,
-            shapes: ['square', 'circle', rectangleShape],
+            colors: CONFETTI_COLORS,
+            shapes,
             zIndex: confettiZIndex,
             scalar: 1,
             ticks: 70

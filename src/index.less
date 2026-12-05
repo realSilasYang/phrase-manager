@@ -69,10 +69,10 @@ body {
   box-sizing: border-box;
 }
 
-/* 滚动条美化 */
+/* 滚动条美化：避免在 html 上设置标准 scrollbar-color/scrollbar-width，
+   否则 Chromium 121+ 会忽略 ::-webkit-scrollbar* 伪元素并回退为原生矩形滚动条。 */
 html {
   color-scheme: light;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 html[data-theme='dark'] {
@@ -83,6 +83,7 @@ html[data-theme='dark'] {
 ::-webkit-scrollbar {
   width: 12px;
   height: 12px;
+  cursor: default;
 }
 
 /*滚动条的轨道*/
@@ -99,7 +100,7 @@ html[data-theme='dark'] {
   background-color: var(--scrollbar-thumb);
   background-clip: content-box;
   border: 5px solid transparent;
-  /* 窄滚动条：总宽 14px，左右各留 5px 后实际可见宽度约为 4px。 */
+  /* 窄滚动条：总宽 12px，左右各留 5px 后实际可见宽度约为 2px。 */
   border-radius: 12px;
   /* 使用胶囊形圆角。 */
   min-height: 30px;
@@ -108,7 +109,7 @@ html[data-theme='dark'] {
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--scrollbar-thumb-hover);
   border: 2px solid transparent;
-  /* 宽滚动条：总宽 14px，左右各留 2px 后实际可见宽度约为 10px。 */
+  /* 宽滚动条：总宽 12px，左右各留 2px 后实际可见宽度约为 8px。 */
   cursor: default;
 }
 
@@ -118,10 +119,18 @@ html[data-theme='dark'] {
 
 /* 错误提示样式保留但微调 */
 .render-error-alert {
-  /* 保留原有结构，仅调整错误提示的配色。 */
   padding: 20px;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
   color: var(--ghibli-danger);
-  /* ... */
+}
+
+.render-error-alert pre {
+  max-height: 55vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .render-error-actions {
@@ -131,10 +140,78 @@ html[data-theme='dark'] {
   margin-top: 16px;
 }
 
-/* 全局错误卡片样式，适配当前主题。 */
+/* 全局错误浮层样式，固定定位于右下角，避免被 overflow: hidden 裁切。 */
+.global-error {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100000;
+  max-width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
 .global-error .global-error-card {
+  pointer-events: auto;
   background: var(--ghibli-danger);
   color: #fff;
-  box-shadow: var(--ghibli-shadow);
-  border-radius: 2px 2px 2px 2px;
+  box-shadow: var(--ghibli-shadow-hover);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.global-error .global-error-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.global-error .global-error-title {
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.global-error .global-error-count {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+}
+
+.global-error .global-error-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.global-error .global-error-btn {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.global-error .global-error-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.global-error .global-error-stack {
+  margin: 8px 0 0;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
